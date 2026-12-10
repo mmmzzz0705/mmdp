@@ -97,6 +97,43 @@ class SeckillLuaTest {
     }
 
     @Test
+    void hundredConcurrentRequestsNeverOversell() throws InterruptedException {
+        // 覆盖 @BeforeEach 的 10，压测 100 并发抢 20 件
+        stringRedisTemplate.opsForValue().set(stockKey, "20");
+        int threads = 100;
+        ExecutorService pool = Executors.newFixedThreadPool(20);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(threads);
+        ConcurrentLinkedQueue<Long> results = new ConcurrentLinkedQueue<>();
+
+        long begin = System.nanoTime();
+        for (int i = 0; i < threads; i++) {
+            final String userId = "burst-" + i;
+            pool.submit(() -> {
+                try {
+                    start.await();
+                    results.add(seckill(userId));
+                } catch (Exception e) {
+                    results.add(-1L);
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        assertTrue(done.await(30, TimeUnit.SECONDS));
+        pool.shutdownNow();
+        long elapsedMs = (System.nanoTime() - begin) / 1_000_000;
+
+        assertEquals(20, Collections.frequency(results, 0L), "只能 20 人抢到");
+        assertEquals(80, Collections.frequency(results, 1L), "其余 80 人应库存不足");
+        assertEquals(0, Collections.frequency(results, -1L), "不应有请求异常");
+        assertEquals("0", stringRedisTemplate.opsForValue().get(stockKey));
+        assertEquals(20L, stringRedisTemplate.opsForSet().size(orderKey));
+        System.out.println("[压测] 100 并发 / 库存 20 / 成功 20 / 超卖 0 / 耗时 " + elapsedMs + " ms");
+    }
+
+    @Test
     void sameUserCannotSeckillTwice() {
         assertEquals(Long.valueOf(0L), seckill("same-user"));
         assertEquals(Long.valueOf(2L), seckill("same-user"), "重复下单应返回 2");

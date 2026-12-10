@@ -1,34 +1,48 @@
 package com.hmdp.utils;
 
-
-import cn.hutool.core.util.RandomUtil;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.util.DigestUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
+/**
+ * 密码编码器：新密码使用 BCrypt；存量「随机盐@MD5」仍可登录，
+ * 登录成功后由 UserServiceImpl 透明升级为 BCrypt。
+ */
 public class PasswordEncoder {
 
+    private static final BCryptPasswordEncoder BCRYPT = new BCryptPasswordEncoder();
+    private static final Pattern BCRYPT_PATTERN =
+            Pattern.compile("^\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{53}$");
+
     public static String encode(String password) {
-        // 生成盐
-        String salt = RandomUtil.randomString(20);
-        // 加密
-        return encode(password,salt);
+        return BCRYPT.encode(password);
     }
-    private static String encode(String password, String salt) {
-        // 加密
-        return salt + "@" + DigestUtils.md5DigestAsHex((password + salt).getBytes(StandardCharsets.UTF_8));
-    }
+
     public static Boolean matches(String encodedPassword, String rawPassword) {
         if (encodedPassword == null || rawPassword == null) {
             return false;
         }
-        if(!encodedPassword.contains("@")){
-            throw new RuntimeException("密码格式不正确！");
+        if (isBCrypt(encodedPassword)) {
+            return BCRYPT.matches(rawPassword, encodedPassword);
         }
-        String[] arr = encodedPassword.split("@");
-        // 获取盐
-        String salt = arr[0];
-        // 比较
-        return encodedPassword.equals(encode(rawPassword, salt));
+        return matchesLegacy(encodedPassword, rawPassword);
+    }
+
+    public static boolean isBCrypt(String encodedPassword) {
+        return encodedPassword != null && BCRYPT_PATTERN.matcher(encodedPassword).matches();
+    }
+
+    /** 兼容课程旧数据：salt@MD5(password + salt) */
+    private static boolean matchesLegacy(String encodedPassword, String rawPassword) {
+        int sep = encodedPassword.indexOf('@');
+        if (sep <= 0 || sep == encodedPassword.length() - 1) {
+            return false;
+        }
+        String salt = encodedPassword.substring(0, sep);
+        String legacy = salt + "@" + DigestUtils.md5DigestAsHex(
+                (rawPassword + salt).getBytes(StandardCharsets.UTF_8));
+        return legacy.equals(encodedPassword);
     }
 }

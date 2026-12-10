@@ -160,6 +160,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
                 || !PasswordEncoder.matches(user.getPassword(), password)) {
             return Result.fail("邮箱或密码错误");
         }
+        // 存量 MD5+salt 用户：验证通过后透明升级为 BCrypt，下次登录即走新算法
+        if (!PasswordEncoder.isBCrypt(user.getPassword())) {
+            User upgrade = new User();
+            upgrade.setId(user.getId());
+            upgrade.setPassword(PasswordEncoder.encode(password));
+            updateById(upgrade);
+        }
         return Result.ok(createToken(user));
     }
 

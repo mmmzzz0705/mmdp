@@ -31,6 +31,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
+        <!-- BCrypt 密码哈希（只引入 crypto，不引入完整 security 链） -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
         <!-- 邮箱验证码发送 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

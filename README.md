@@ -40,6 +40,54 @@ frontend/
 └── vite.config.js    # dev 代理 /api -> 8081，build 输出到 nginx html/hmdp
 ```
 
+## 架构
+
+```mermaid
+flowchart LR
+    B[浏览器 Vue3 SPA] -->|HTTP /api| N[Nginx 8080]
+    N -->|反向代理| J[Spring Boot 4 :8081]
+    J -->|MyBatis-Plus| M[(MySQL 8)]
+    J -->|StringRedisTemplate / Redisson| R[(Redis 7)]
+    J -->|SSE 透传| A[FastAPI + LangChain :8000]
+    A -->|OpenAI 兼容协议| D[DeepSeek]
+    A -->|pymysql / redis| M
+    A -->|领券回调| J
+    A -.->|XADD| R
+    R -.->|Stream 消费者| J
+```
+
+秒杀链路（Lua 原子校验 + Stream 异步落库）：
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant J as Java
+    participant R as Redis(Lua)
+    participant S as Stream
+    participant DB as MySQL
+    U->>J: POST /voucher-order/seckill/{id}
+    J->>R: EVAL seckill.lua（库存/一人一单/XADD）
+    R-->>J: 0 成功 / 1 库存不足 / 2 重复下单
+    J-->>U: 立即返回订单 id
+    S->>J: 异步消费 stream.orders
+    J->>DB: Redisson 锁 + @Transactional 落单并扣库存
+```
+
+### 并发验证
+
+`SeckillLuaTest.hundredConcurrentRequestsNeverOversell` 用 100 线程并发执行同一 Lua 脚本，实测结果：
+
+| 指标 | 结果 |
+|---|---|
+| 并发请求 | 100 |
+| 初始库存 | 20 |
+| 成功下单 | 20 |
+| 库存不足 | 80 |
+| 最终库存 | 0（无超卖） |
+| 耗时 | 约 28 ms（本机 Redis，Lua 脚本层） |
+
+> 该数据为 Redis Lua 脚本层压测，不含 HTTP 与数据库落单耗时。复现：`MYSQL_PASSWORD=xxx mvn -f hm-dianping/pom.xml test`。
+
 ## 环境要求
 
 | 组件 | 版本 | 说明 |
