@@ -29,7 +29,7 @@ public class RedisIdWorker {
 
         //2.生成序列号
         //2.1获取当前日期，精确到天
-        String date = now.format(DateTimeFormatter.ofPattern("yyy:MM:dd"));
+        String date = now.format(DateTimeFormatter.ofPattern("yyyy:MM:dd"));
         //2.2自增长
         Long count = stringRedisTemplate.opsForValue().increment("icr:" + keyPrefix + ":" + date);
 

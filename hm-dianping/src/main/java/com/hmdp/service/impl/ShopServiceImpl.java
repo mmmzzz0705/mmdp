@@ -64,6 +64,16 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
 
     @Override
     @Transactional
+    public Result addShop(Shop shop) {
+        shop.setId(null);
+        save(shop);
+        // 新店铺直接写入逻辑过期缓存，避免详情页首次访问走回源
+        cacheClient.setWithLogicalExpire(CACHE_SHOP_KEY + shop.getId(), shop, CACHE_SHOP_TTL, TimeUnit.MINUTES);
+        return Result.ok(shop.getId());
+    }
+
+    @Override
+    @Transactional
     //更新店铺信息
     public Result update(Shop shop) {
         Long id = shop.getId();
@@ -72,8 +82,15 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
         }
         //1.更新数据库
         updateById(shop);
-        //2.删除缓存
-        stringRedisTemplate.delete(CACHE_SHOP_KEY + id);
+        //2.用库里的最新数据重建逻辑过期缓存。只删缓存会让 queryWithLogicalExpire 返回 null，
+        //  在缓存尚未预热时尤其容易让详情页误报"店铺不存在"。
+        Shop fresh = getById(id);
+        String key = CACHE_SHOP_KEY + id;
+        if (fresh == null) {
+            stringRedisTemplate.delete(key);
+        } else {
+            cacheClient.setWithLogicalExpire(key, fresh, CACHE_SHOP_TTL, TimeUnit.MINUTES);
+        }
         return Result.ok();
     }
 

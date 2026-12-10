@@ -41,8 +41,7 @@ public class ShopController {
      */
     @PostMapping
     public Result saveShop(@RequestBody Shop shop) {
-
-        return shopService.update(shop);
+        return shopService.addShop(shop);
     }
 
     /**
@@ -52,9 +51,8 @@ public class ShopController {
      */
     @PutMapping
     public Result updateShop(@RequestBody Shop shop) {
-        // 写入数据库
-        shopService.updateById(shop);
-        return Result.ok();
+        // 统一走带缓存重建的更新路径，避免两条写路径行为不一致
+        return shopService.update(shop);
     }
 
     /**

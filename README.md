@@ -99,6 +99,21 @@ sequenceDiagram
 
 ## 启动步骤
 
+### 方式 C：Windows 双击脚本（最快，本地已装依赖时用）
+
+仓库根目录四个 bat，**双击即用**：
+
+| 脚本 | 作用 |
+|---|---|
+| `start-hmdp.bat` | 启动后端 / AI / Nginx（端口已占用自动跳过），轮询等待就绪后打印状态 |
+| `stop-hmdp.bat` | 按端口查 PID 强停三个应用服务；**MySQL/Redis 保留不停** |
+| `restart-hmdp.bat` | 先停后起 |
+| `status-hmdp.bat` | 查看 8080/8081/8000/3306/6379 监听状态 |
+
+脚本默认 `MYSQL_PASSWORD=123456`（可先在环境里设同名变量覆盖）；`DEEPSEEK_API_KEY` 从用户环境变量读取。
+AI 用 WorkBuddy 内置 Python（`%USERPROFILE%\.workbuddy-ai\binaries\python\versions\3.13.12\python.exe`，唯一装了 langchain/uvicorn 的环境）。
+冷启动约 10~15 秒，脚本会轮询等待，无需手动判断。
+
 ### 方式 A：Docker Compose（推荐，一条命令起全栈）
 
 ```bash
@@ -211,9 +226,10 @@ spring:
   MAIL_USERNAME=你的邮箱@qq.com MAIL_FROM=你的邮箱@qq.com MAIL_PASSWORD=你的16位授权码 mvn spring-boot:run
   ```
 
-  可用 `MAIL_DEV_ECHO=true` 同时回显验证码便于调试；默认 `false`。
+  仅本地演示时可设 `MAIL_DEV_ECHO=true` 让接口回显验证码（`devCode`），生产必须保持默认 `false`：
+  SMTP 故障时回显验证码等于允许任意邮箱登录。
 - 未配置授权码时不发真实邮件，只打印日志（`[邮箱验证码] ... 验证码：xxx`），
-  并在接口响应以 `devCode` 回显，前端弹提示并自动填入，保证本地仍可演示。
+  本地需手动设 `MAIL_DEV_ECHO=true` 才会回显并自动填入。
 - 存量用户没有邮箱，升级脚本会用 `手机号@hmdp.local` 占位，可直接用邮箱验证码登录。
 
 ## 数据库升级（已有库）
@@ -221,7 +237,21 @@ spring:
 ```bash
 mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
   < hm-dianping/src/main/resources/db/migration_v2_email.sql
+mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
+  < hm-dianping/src/main/resources/db/migration_v4_constraints.sql
 ```
+
+> `migration_v4_constraints.sql` 给 `tb_follow`、`tb_voucher_order` 补业务唯一索引
+> （一人一单 / 不可重复关注），会先清理历史重复数据，可重复执行。
+
+## 图片上传目录
+
+- 后端由 `hmdp.upload.dir`（环境变量 `UPLOAD_DIR`）决定落盘目录，默认 `upload/`；
+  Windows 一键脚本已默认指向 `nginx-1.18.0/html/hmdp/imgs`。
+- Docker Compose 使用共享卷 `upload-data`：后端写 `/data/uploads`，nginx 通过
+  `location /imgs/blogs/` 别名读取，因此容器化部署上传同样可用。
+- 上传限制：仅 jpg/jpeg/png/gif/webp，单文件 ≤ 10MB；删除接口为
+  `DELETE /upload/blog?name=...`，文件名做白名单与规范化路径校验，防止目录穿越。
 - AI 小助手为独立 Python 服务，Java 只做透传；未启动时前端会提示「AI 助手暂时不可用」，不影响点评主流程。
 
 ## AI 小助手

@@ -46,12 +46,13 @@ public class MailService {
      */
     public boolean sendCode(String email, String code, int expireMinutes) {
         if (!isEnabled()) {
+            // 本地未配置 SMTP 时保留日志输出，方便演示；生产环境必须配置 MAIL_PASSWORD
             log.warn("[邮箱验证码] 未配置 QQ 邮箱授权码 MAIL_PASSWORD，验证码仅输出到日志：{} -> {}", email, code);
             return false;
         }
         JavaMailSender sender = mailSenderProvider.getIfAvailable();
         if (sender == null) {
-            log.warn("[邮箱验证码] 邮件发送器不可用，验证码：{} -> {}", email, code);
+            log.warn("[邮箱验证码] 邮件发送器不可用：{}", email);
             return false;
         }
         try {
@@ -65,7 +66,8 @@ public class MailService {
             log.debug("[邮箱验证码] 已发送：{}", email);
             return true;
         } catch (Exception e) {
-            log.error("[邮箱验证码] 发送失败：{}，验证码：{}", email, code, e);
+            // 生产环境 SMTP 故障时验证码只能留在内存，绝不写日志/响应，避免被截获后冒用任意邮箱
+            log.error("[邮箱验证码] 发送失败：{}", email, e);
             return false;
         }
     }

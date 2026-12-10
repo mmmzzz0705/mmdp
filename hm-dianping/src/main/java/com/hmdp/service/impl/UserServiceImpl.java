@@ -25,6 +25,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.connection.BitFieldSubCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
@@ -82,10 +85,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
                 .set(EMAIL_CODE_KEY + email, code, EMAIL_CODE_TTL, TimeUnit.MINUTES);
         // 5.发送（真实发信成功时不打日志，避免验证码泄漏）
         boolean sent = mailService.sendCode(email, code, EMAIL_CODE_TTL.intValue());
-        // 6.未真实发出或开发模式时回显，避免本地无法登录
+        // 6.仅显式开启开发回显时才返回验证码；SMTP 故障绝不回显，避免任意邮箱借此注册/登录
         Map<String, Object> data = new HashMap<>(4);
         data.put("expireMinutes", EMAIL_CODE_TTL);
-        if (!sent || devEcho) {
+        if (devEcho) {
             data.put("devCode", code);
         }
         return Result.ok(data);
@@ -179,21 +182,35 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     }
 
     @Override
+    @Transactional
     public Result updateProfile(ProfileFormDTO form, String token) {
         UserDTO current = UserHolder.getUser();
         if (current == null) {
             return Result.fail("请先登录");
         }
         Long userId = current.getId();
+
+        // 1.先完成所有校验，避免昵称已写入库、介绍超长才报错导致半更新
+        String nickName = null;
+        if (StrUtil.isNotBlank(form.getNickName())) {
+            nickName = form.getNickName().trim();
+            if (nickName.length() > 32) {
+                return Result.fail("昵称不能超过 32 个字符");
+            }
+        }
+        String introduce = null;
+        if (form.getIntroduce() != null) {
+            introduce = form.getIntroduce().trim();
+            if (introduce.length() > 128) {
+                return Result.fail("个人介绍不能超过 128 个字符");
+            }
+        }
+
         User user = getById(userId);
         if (user == null) {
             return Result.fail("用户不存在");
         }
-        if (StrUtil.isNotBlank(form.getNickName())) {
-            String nickName = form.getNickName().trim();
-            if (nickName.length() > 32) {
-                return Result.fail("昵称不能超过 32 个字符");
-            }
+        if (nickName != null) {
             user.setNickName(nickName);
         }
         if (form.getIcon() != null) {
@@ -201,29 +218,32 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         }
         updateById(user);
 
-        // 个人介绍存 tb_user_info，没有就建一条
-        if (form.getIntroduce() != null) {
-            String introduce = form.getIntroduce().trim();
-            if (introduce.length() > 128) {
-                return Result.fail("个人介绍不能超过 128 个字符");
-            }
+        if (introduce != null) {
             UserInfo info = userInfoService.getById(userId);
             if (info == null) {
-                info = new UserInfo().setUserId(userId).setIntroduce(introduce);
-                userInfoService.save(info);
+                userInfoService.save(new UserInfo().setUserId(userId).setIntroduce(introduce));
             } else {
                 info.setIntroduce(introduce);
                 userInfoService.updateById(info);
             }
         }
 
-        // 同步刷新 redis 里的登录信息，避免页面昵称还是旧的
-        if (StrUtil.isNotBlank(token)) {
-            String key = LOGIN_USER_KEY + token;
-            stringRedisTemplate.opsForHash().put(key, "nickName", user.getNickName());
-            stringRedisTemplate.opsForHash().put(key, "icon", user.getIcon() == null ? "" : user.getIcon());
-            stringRedisTemplate.expire(key, LOGIN_USER_TTL, TimeUnit.MINUTES);
-        }
+        // 2.会话缓存同步放到事务提交后，防止 DB 回滚但 Redis 已是新值
+        final String finalNickName = user.getNickName();
+        final String finalIcon = user.getIcon() == null ? "" : user.getIcon();
+        final String finalToken = token;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                if (StrUtil.isBlank(finalToken)) {
+                    return;
+                }
+                String key = LOGIN_USER_KEY + finalToken;
+                stringRedisTemplate.opsForHash().put(key, "nickName", finalNickName);
+                stringRedisTemplate.opsForHash().put(key, "icon", finalIcon);
+                stringRedisTemplate.expire(key, LOGIN_USER_TTL, TimeUnit.MINUTES);
+            }
+        });
         return Result.ok();
     }
 
@@ -275,6 +295,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         int dayOfMonth = now.getDayOfMonth();
         //5.写入redis
         stringRedisTemplate.opsForValue().setBit(key, dayOfMonth - 1, true);
+        // 90 天后过期，避免 sign:{userId}:yyyyMM 键无限堆积
+        stringRedisTemplate.expire(key, 90, TimeUnit.DAYS);
         return Result.ok();
     }
 

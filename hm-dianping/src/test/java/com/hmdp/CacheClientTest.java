@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.hmdp.utils.RedisConstants.CACHE_SHOP_KEY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
@@ -101,6 +102,24 @@ class CacheClientTest {
         Shop rebuilt = cacheClient.queryWithLogicalExpire(CACHE_SHOP_KEY, id, Shop.class,
                 k -> null, 30L, TimeUnit.MINUTES);
         assertEquals("重建后", rebuilt.getName(), "重建后缓存应刷新");
+        stringRedisTemplate.delete(key);
+    }
+
+    @Test
+    void logicalExpireMissFallsBackToDb() {
+        String id = "test-" + UUID.randomUUID();
+        String key = CACHE_SHOP_KEY + id;
+        stringRedisTemplate.delete(key);
+
+        Shop fromDb = new Shop();
+        fromDb.setId(1001L);
+        fromDb.setName("回源店铺");
+        Shop result = cacheClient.queryWithLogicalExpire(CACHE_SHOP_KEY, id, Shop.class,
+                k -> fromDb, 30L, TimeUnit.MINUTES);
+
+        assertNotNull(result, "缓存缺失时必须回源，不能让详情页误报店铺不存在");
+        assertEquals("回源店铺", result.getName());
+        assertNotNull(stringRedisTemplate.opsForValue().get(key), "回源后应重建逻辑过期缓存");
         stringRedisTemplate.delete(key);
     }
 }

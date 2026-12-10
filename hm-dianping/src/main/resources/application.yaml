@@ -55,8 +55,11 @@ ai:
 hmdp:
   mail:
     from: ${MAIL_FROM:}
-    # 默认不回显；只有发信失败（如未配置授权码）时才回显，保证本地仍能演示
+    # 仅本地演示时显式开启；生产必须保持 false，SMTP 故障绝不回显验证码
     dev-echo: ${MAIL_DEV_ECHO:false}
+  # 图片上传根目录，nginx 需把该目录映射为 /imgs；Docker 由 compose 挂卷
+  upload:
+    dir: ${UPLOAD_DIR:upload}
 logging:
   level:
-    com.hmdp: debug
+    com.hmdp: info

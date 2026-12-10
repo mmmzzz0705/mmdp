@@ -71,7 +71,7 @@ export const uploadApi = {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
   },
-  remove: (name) => http.get('/upload/blog/delete', { params: { name } })
+  remove: (name) => http.delete('/upload/blog', { params: { name } })
 }
 
 /* ---------------- AI 小助手 ---------------- */
