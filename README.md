@@ -1,0 +1,163 @@
+# 麦麦点评（hmdp）— Spring Boot 4 + Vue 3 重构版
+
+基于 B 站「黑马程序员 Redis 入门到实战」课程实战项目 **黑马点评** 重构，产品名改为 **麦麦点评**。
+原项目 Spring Boot 2.3 + JDK 8 + javax，本项目已迁移至 **Spring Boot 4.2.0 + JDK 21 + jakarta**，
+前端由静态页面整体重写为 **Vue 3 + Vite + Element Plus**，登录方式由「手机号 + 验证码」改为「邮箱 + 验证码 / 密码」。
+
+## 项目结构
+
+```
+comment/
+├── hm-dianping/            # 后端 Spring Boot 4 应用（端口 8081）
+│   ├── src/main/java/com/hmdp/
+│   │   ├── config/         # MyBatis-Plus / Redisson / 拦截器 / 缓存预热
+│   │   ├── controller/     # 商户、优惠券、博客、关注、用户、AI 反代
+│   │   ├── service/impl/   # 缓存穿透/击穿、秒杀、签到、GEO、Feed 流
+│   │   └── utils/          # CacheClient、RedisIdWorker、拦截器
+│   └── src/main/resources/
+│       ├── db/hmdp.sql     # 建表 + 初始数据
+│       ├── seckill.lua     # 秒杀原子脚本
+│       └── unlock.lua
+├── ai-agent/               # AI 小助手（Python FastAPI + LangChain + DeepSeek，端口 8000）
+│   ├── app/
+│   │   ├── agent.py        # create_agent + system prompt
+│   │   ├── tools.py        # 7 个 LangChain 工具（MySQL/Redis）
+│   │   ├── db.py           # pymysql 访问
+│   │   └── main.py         # FastAPI 入口
+│   └── requirements.txt
+└── nginx-1.18.0/           # 反向代理（端口 8080）
+    ├── html/hmdp/          # 前端构建产物（由 frontend/ npm run build 生成）
+    └── html/hmdp-legacy/   # 旧版静态页面备份，仅作参考
+```
+
+前端源码在仓库根目录 `frontend/`：
+
+```
+frontend/
+├── src/api/          # axios 封装 + 接口定义
+├── src/views/        # 首页 / 商户列表 / 商户详情 / 笔记详情 / 发布笔记 / 个人中心 / 登录注册
+├── src/components/   # 顶部导航、商户卡片、笔记卡片、AI 小助手
+└── vite.config.js    # dev 代理 /api -> 8081，build 输出到 nginx html/hmdp
+```
+
+## 环境要求
+
+| 组件 | 版本 | 说明 |
+|---|---|---|
+| JDK | 21+ | Spring Boot 4 基线 17，本项目用 21 |
+| Maven | 3.6.3+ | |
+| MySQL | 8.x | 库名 `hmdp` |
+| Redis | 6+ | 默认 127.0.0.1:6379 无密码 |
+
+## 启动步骤
+
+```bash
+# 0. 配置本地环境变量（密码只放环境变量，不写进仓库）
+export MYSQL_PASSWORD=你的数据库密码
+
+# 1. 建库并导入数据（MySQL 8 严格模式需先关，因 SQL 含零日期默认值）
+mysql -uroot -p"$MYSQL_PASSWORD" -e "DROP DATABASE IF EXISTS hmdp; CREATE DATABASE hmdp DEFAULT CHARSET utf8mb4;"
+(echo "SET SESSION sql_mode='';"; cat hm-dianping/src/main/resources/db/hmdp.sql) \
+  | mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp
+
+# 2. 打包并启动后端（8081）
+cd hm-dianping && mvn -DskipTests package
+java -jar target/hm-dianping-0.0.1-SNAPSHOT.jar
+# 开发期也可直接：mvn spring-boot:run
+
+# 3. 启动 AI 小助手（8000，需 DEEPSEEK_API_KEY；MYSQL_PASSWORD 已在上面导出）
+cd ai-agent && export DEEPSEEK_API_KEY=sk-你的Key && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 4. 启动前端（8080）
+#    首次：cd frontend && npm install && npm run build
+cd nginx-1.18.0 && ./nginx.exe
+```
+
+开发前端时可用 `cd frontend && npm run dev`（5173 端口，已配置 /api 代理到 8081）。
+
+> 三个服务建议各开一个终端窗口常驻。用 `java -jar` 比 `mvn spring-boot:run` 更稳（后者多一层 Maven 进程，容易被回收）。
+
+访问 http://127.0.0.1:8080 ，右下角橙色气泡就是 AI 小助手。
+
+## 数据库/Redis 配置
+
+`hm-dianping/src/main/resources/application.yaml`：
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/hmdp
+    username: root
+    password: ${MYSQL_PASSWORD:}
+  data:
+    redis:            # Spring Boot 3+ 前缀为 spring.data.redis
+      host: 127.0.0.1
+      port: 6379
+```
+
+## 从 Spring Boot 2.3 → 4.2 的改造点
+
+| # | 问题 | 处理 |
+|---|---|---|
+| 1 | `javax.*` 命名空间 | 全量替换为 `jakarta.*`（22 处） |
+| 2 | `spring-boot-starter-aop` 不存在 | 改名 `spring-boot-starter-aspectj` |
+| 3 | MyBatis-Plus 不兼容 | 换 `mybatis-plus-spring-boot4-starter` 3.5.19 |
+| 4 | 3.5.9+ `IService`/`ServiceImpl` 移包 | `extension.service` → `mybatisplus.spring.service` |
+| 5 | 3.5.9+ 分页插件拆分 | 补 `mybatis-plus-jsqlparser` 依赖 |
+| 6 | `count()` 返回类型 Integer→Long | 2 处变量类型调整 |
+| 7 | `spring.redis` 前缀失效 | 改 `spring.data.redis` |
+| 8 | MySQL 驱动旧坐标 | `mysql:mysql-connector-java` → `com.mysql:mysql-connector-j` |
+| 9 | PathPatternParser 严格匹配 | 拦截器排除路径、`@*Mapping` 全部补前导 `/` |
+| 10 | Redis Stream 消费组不存在导致消费线程死循环 | 启动时自动 `XGROUP CREATE stream.orders g1 0 MKSTREAM` |
+| 11 | 逻辑过期缓存无预热则详情页 404 | 新增 `ShopCachePreheater` 启动预热缓存 + GEO |
+| 12 | Redisson 硬编码远程地址 | 改为读 `spring.data.redis.*` 配置 |
+
+## 邮箱验证码说明
+
+- 配置 `MAIL_USERNAME` / `MAIL_FROM` / `MAIL_PASSWORD` 后通过 SMTP 发信（默认 `smtp.qq.com:465`，SSL），
+  发件人地址由环境变量提供，不写入仓库；邮件正文含 **6 位随机数字验证码**，5 分钟内有效。
+- QQ 邮箱密码必须使用 **SMTP 授权码**（QQ 邮箱 → 设置 → 账号 → 开启 IMAP/SMTP → 生成授权码），
+  通过环境变量注入，不要写进代码或仓库：
+
+  ```bash
+  MAIL_USERNAME=你的邮箱@qq.com MAIL_FROM=你的邮箱@qq.com MAIL_PASSWORD=你的16位授权码 mvn spring-boot:run
+  ```
+
+  可用 `MAIL_DEV_ECHO=true` 同时回显验证码便于调试；默认 `false`。
+- 未配置授权码时不发真实邮件，只打印日志（`[邮箱验证码] ... 验证码：xxx`），
+  并在接口响应以 `devCode` 回显，前端弹提示并自动填入，保证本地仍可演示。
+- 存量用户没有邮箱，升级脚本会用 `手机号@hmdp.local` 占位，可直接用邮箱验证码登录。
+
+## 数据库升级（已有库）
+
+```bash
+mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
+  < hm-dianping/src/main/resources/db/migration_v2_email.sql
+```
+- AI 小助手为独立 Python 服务，Java 只做透传；未启动时前端会提示「AI 助手暂时不可用」，不影响点评主流程。
+
+## AI 小助手
+
+详见 [`ai-agent/README.md`](ai-agent/README.md)。
+
+| 项 | 值 |
+|---|---|
+| 技术栈 | FastAPI + LangChain 1.x + DeepSeek（OpenAI 兼容协议） |
+| 端口 | 8000（Java 反代 `/ai/**`） |
+| 流式 | SSE 逐 token 推送（`/ai/chat/stream`），前端逐字渲染 |
+| 会话 | Redis `ai:sess:{id}`，最近 20 条，TTL 7 天，**重启不丢** |
+| 工具 | 分类、搜索、详情、GEO 附近（自动定位）、口味推荐、优惠券、**真实领券**、探店笔记 |
+
+调用链：
+
+```
+浏览器 ──SSE──▶ Nginx(/api, proxy_buffering off) ──▶ Java(StreamingResponseBody)
+       ──▶ Python(FastAPI + astream_events) ──▶ DeepSeek
+                                              └──▶ MySQL/Redis；领券时回调 Java 秒杀接口
+```
+
+三个关键坑：
+
+1. Java `RestClient` 默认发 h2c 升级请求，uvicorn 不认 → body 丢失（422）。必须强制 HTTP/1.1。
+2. Nginx 的 `/api` 必须 `proxy_buffering off`，否则 SSE 被攒成一次性返回。
+3. 流式响应客户端断开时，会话落库必须放在 `finally`，否则丢历史。

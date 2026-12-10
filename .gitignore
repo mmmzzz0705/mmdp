@@ -1,0 +1,41 @@
+# Java / Maven
+hm-dianping/target/
+*.class
+*.jar
+!nginx-1.18.0/nginx.exe
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+ai-agent/.env
+
+# Nginx 运行时文件
+nginx-1.18.0/logs/
+nginx-1.18.0/temp/
+nginx-1.18.0/client_body_temp/
+nginx-1.18.0/proxy_temp/
+nginx-1.18.0/fastcgi_temp/
+nginx-1.18.0/uwsgi_temp/
+nginx-1.18.0/scgi_temp/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# WorkBuddy 项目数据（本地保留，不入库）
+.workbuddy-ai/
+
+# 临时文件
+.tmp-*
+*.log
+*.pid

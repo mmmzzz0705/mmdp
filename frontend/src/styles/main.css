@@ -1,0 +1,122 @@
+/* ---------- 设计变量 ---------- */
+:root {
+  --brand: #ff6633;
+  --brand-dark: #e8501f;
+  --brand-light: #ff8f66;
+  --brand-soft: #fff3ee;
+  --text-1: #1b1f27;
+  --text-2: #5b6472;
+  --text-3: #8d95a3;
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --border: #eceef2;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --shadow-card: 0 6px 24px rgba(23, 30, 48, 0.06);
+  --shadow-float: 0 16px 44px rgba(23, 30, 48, 0.14);
+
+  /* Element Plus 主题色对齐品牌橙 */
+  --el-color-primary: #ff6633;
+  --el-color-primary-light-3: #ff8f66;
+  --el-color-primary-light-5: #ffab8c;
+  --el-color-primary-light-7: #ffc7b2;
+  --el-color-primary-light-8: #ffd8c9;
+  --el-color-primary-light-9: #fff3ee;
+  --el-color-primary-dark-2: #e8501f;
+  --el-border-radius-base: 10px;
+  --el-font-size-base: 14px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-1);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; text-decoration: none; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #d9dde4; border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: #c4cad4; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 通用布局 ---------- */
+.container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.page { min-height: 100%; padding-bottom: 48px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin: 34px 0 16px;
+}
+.section-head h2 {
+  margin: 0;
+  font-size: 21px;
+  letter-spacing: -0.2px;
+}
+.section-head .sub {
+  margin-left: 10px;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.muted { color: var(--text-3); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- 组件微调 ---------- */
+.el-button--primary {
+  --el-button-bg-color: var(--brand);
+  --el-button-border-color: var(--brand);
+  --el-button-hover-bg-color: var(--brand-light);
+  --el-button-hover-border-color: var(--brand-light);
+  --el-button-active-bg-color: var(--brand-dark);
+  --el-button-active-border-color: var(--brand-dark);
+}
+
+.el-input__wrapper,
+.el-textarea__inner {
+  border-radius: 10px;
+}
+
+.el-card { border-radius: var(--radius-lg); }
+
+.el-dialog { border-radius: var(--radius-lg); }
+
+/* 页面切换动画 */
+.fade-enter-active, .fade-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.fade-enter-from { opacity: 0; transform: translateY(6px); }
+.fade-leave-to { opacity: 0; }
+
+@media (max-width: 768px) {
+  .container { padding: 0 14px; }
+  .section-head { margin: 24px 0 12px; }
+}

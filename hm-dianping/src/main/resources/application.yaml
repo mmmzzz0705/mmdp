@@ -1,0 +1,62 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: hmdp
+  mvc:
+    async:
+      # SSE 流式对话最长 5 分钟，避免容器默认 30s 超时截断
+      request-timeout: 300000
+  # 数据库密码不入库：运行前通过环境变量 MYSQL_PASSWORD 注入（见 README）
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/hmdp?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&characterEncoding=utf8
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+  # Spring Boot 3/4：Redis 配置前缀为 spring.data.redis
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      database: 0
+      lettuce:
+        pool:
+          max-active: 10
+          max-idle: 10
+          min-idle: 1
+          time-between-eviction-runs: 10s
+  # QQ 邮箱 SMTP：授权码通过环境变量 MAIL_PASSWORD 注入，不要写进仓库
+  mail:
+    host: ${MAIL_HOST:smtp.qq.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+  jackson:
+    default-property-inclusion: non_null
+mybatis-plus:
+  type-aliases-package: com.hmdp.entity
+  configuration:
+    map-underscore-to-camel-case: true
+# AI 小助手（Python FastAPI + LangChain）服务地址
+ai:
+  python:
+    base-url: http://127.0.0.1:8000
+# 邮箱登录相关
+hmdp:
+  mail:
+    from: ${MAIL_FROM:}
+    # 默认不回显；只有发信失败（如未配置授权码）时才回显，保证本地仍能演示
+    dev-echo: ${MAIL_DEV_ECHO:false}
+logging:
+  level:
+    com.hmdp: debug
