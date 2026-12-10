@@ -42,6 +42,13 @@ export const blogApi = {
   save: (data) => http.post('/blog', data)
 }
 
+/* ---------------- 笔记评论 ---------------- */
+export const commentApi = {
+  list: (blogId) => http.get('/blog-comments/list', { params: { blogId } }),
+  save: (blogId, content) => http.post('/blog-comments', { blogId, content }),
+  remove: (id) => http.delete(`/blog-comments/${id}`)
+}
+
 /* ---------------- 关注 ---------------- */
 export const followApi = {
   follow: (id, isFollow) => http.put(`/follow/${id}/${isFollow}`),

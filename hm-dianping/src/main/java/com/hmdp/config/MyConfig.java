@@ -25,6 +25,8 @@ public class MyConfig implements WebMvcConfigurer {
                 // 笔记详情与点赞列表游客可见
                 "/blog/*",
                 "/blog/likes/*",
+                // 评论列表游客可见；写操作在 Controller 内校验登录态
+                "/blog-comments/**",
                 "/shop/**",
                 "/shop-type/**",
                 "/upload/**",

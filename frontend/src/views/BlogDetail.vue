@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '@/components/AppHeader.vue'
-import { blogApi, followApi, imgUrl, shopApi } from '@/api'
+import { blogApi, commentApi, followApi, imgUrl, shopApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -13,6 +13,8 @@ const store = useUserStore()
 const blog = ref({})
 const shop = ref({})
 const likes = ref([])
+const comments = ref([])
+const commentText = ref('')
 const followed = ref(false)
 const loading = ref(true)
 
@@ -29,6 +31,7 @@ async function load() {
     blog.value = data || {}
     if (data && data.shopId) loadShop(data.shopId)
     loadLikes(route.params.id)
+    loadComments(route.params.id)
     if (store.profile && store.profile.id !== data.userId) loadFollow(data.userId)
   } catch (e) {
     ElMessage.error(e.message)
@@ -59,6 +62,53 @@ async function loadFollow(userId) {
     followed.value = await followApi.isFollow(userId)
   } catch (e) {
     followed.value = false
+  }
+}
+
+async function loadComments(id) {
+  try {
+    comments.value = (await commentApi.list(id)) || []
+  } catch (e) {
+    comments.value = []
+  }
+}
+
+async function refreshBlogComments() {
+  try {
+    const data = await blogApi.detail(blog.value.id)
+    if (data) blog.value.comments = data.comments
+  } catch (e) {
+    // 评论已刷新，计数更新失败不影响主流程
+  }
+}
+
+async function submitComment() {
+  const text = commentText.value.trim()
+  if (!text) return
+  if (!store.isLogin) {
+    ElMessage.warning('登录后才能评论')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  try {
+    await commentApi.save(blog.value.id, text)
+    commentText.value = ''
+    await loadComments(blog.value.id)
+    await refreshBlogComments()
+    ElMessage.success('评论成功')
+  } catch (e) {
+    ElMessage.error(e.message)
+  }
+}
+
+async function removeComment(id) {
+  try {
+    await commentApi.remove(id)
+    await loadComments(blog.value.id)
+    await refreshBlogComments()
+    ElMessage.success('已删除')
+  } catch (e) {
+    ElMessage.error(e.message)
   }
 }
 
@@ -184,8 +234,42 @@ onMounted(load)
         </div>
 
         <div class="card comments">
-          <h2>评论</h2>
-          <el-empty description="评论功能开发中，先去商户页看看大家的评价吧" :image-size="80" />
+          <h2>评论 <span class="muted">({{ blog.comments || 0 }})</span></h2>
+
+          <div v-if="store.isLogin" class="comment-form">
+            <el-input
+              v-model="commentText"
+              type="textarea"
+              :rows="2"
+              maxlength="255"
+              show-word-limit
+              placeholder="说点什么吧…"
+            />
+            <el-button type="primary" size="small" :disabled="!commentText.trim()" @click="submitComment">
+              发表评论
+            </el-button>
+          </div>
+          <div v-else class="comment-login">登录后可以发表评论</div>
+
+          <div v-for="c in comments" :key="c.id" class="comment-item">
+            <el-avatar :size="34" :src="c.icon || '/imgs/icons/default-icon.png'" />
+            <div class="comment-main">
+              <div class="comment-meta">
+                <strong>{{ c.nickname || '点评用户' }}</strong>
+                <span class="muted">{{ c.createTime }}</span>
+                <el-button
+                  v-if="store.profile && store.profile.id === c.userId"
+                  link
+                  type="danger"
+                  size="small"
+                  @click="removeComment(c.id)"
+                >删除</el-button>
+              </div>
+              <div class="comment-content">{{ c.content }}</div>
+            </div>
+          </div>
+
+          <el-empty v-if="!comments.length" description="还没有评论，来抢沙发" :image-size="60" />
         </div>
       </template>
     </div>
@@ -284,6 +368,13 @@ onMounted(load)
 .side-btn { width: 100%; }
 .comments { margin-top: 18px; padding: 22px 26px; }
 .comments h2 { margin: 0 0 8px; font-size: 17px; }
+.comment-form { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-bottom: 16px; }
+.comment-login { margin-bottom: 14px; color: var(--text-3); font-size: 12px; }
+.comment-item { display: flex; gap: 10px; padding: 12px 0; border-top: 1px solid var(--border); }
+.comment-main { flex: 1; min-width: 0; }
+.comment-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.comment-meta strong { font-size: 13px; color: var(--text-1); }
+.comment-content { margin-top: 5px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .side { display: none; }

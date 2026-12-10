@@ -51,6 +51,22 @@ frontend/
 
 ## 启动步骤
 
+### 方式 A：Docker Compose（推荐，一条命令起全栈）
+
+```bash
+cp .env.example .env
+# 编辑 .env，填写 MYSQL_PASSWORD 与 DEEPSEEK_API_KEY
+docker compose up -d --build
+docker compose logs -f backend
+```
+
+访问 http://127.0.0.1:8080 。停止：`docker compose down`（加 `-v` 会一并删除数据库卷）。
+MySQL / Redis / 后端 / AI / Nginx 全部由 Compose 编排，容器间通过服务名互通，无需本地安装 JDK/MySQL/Redis。
+
+### 方式 B：本地手动启动
+
+> 仓库不含 `nginx.exe`（二进制不入库），本地方式需自行将 nginx 解压到 `nginx-1.18.0/`，或直接用方式 A。
+
 ```bash
 # 0. 配置本地环境变量（密码只放环境变量，不写进仓库）
 export MYSQL_PASSWORD=你的数据库密码

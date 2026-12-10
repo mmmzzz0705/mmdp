@@ -2,12 +2,16 @@
 hm-dianping/target/
 *.class
 *.jar
-!nginx-1.18.0/nginx.exe
 
 # Node / Vite
 frontend/node_modules/
 frontend/dist/
 npm-debug.log*
+
+# 本地环境变量（仓库只保留 .env.example）
+.env
+.env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -16,7 +20,8 @@ __pycache__/
 venv/
 ai-agent/.env
 
-# Nginx 运行时文件
+# Nginx 二进制与运行时文件（Docker 用官方镜像，本地自行准备 nginx.exe）
+nginx-1.18.0/nginx.exe
 nginx-1.18.0/logs/
 nginx-1.18.0/temp/
 nginx-1.18.0/client_body_temp/
