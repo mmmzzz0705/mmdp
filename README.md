@@ -62,8 +62,8 @@ mysql -uroot -p"$MYSQL_PASSWORD" -e "DROP DATABASE IF EXISTS hmdp; CREATE DATABA
 
 # 2. 打包并启动后端（8081）
 cd hm-dianping && mvn -DskipTests package
-java -jar target/hm-dianping-0.0.1-SNAPSHOT.jar
-# 开发期也可直接：mvn spring-boot:run
+MYSQL_PASSWORD=123456 java -jar target/hm-dianping-0.0.1-SNAPSHOT.jar
+# 开发期也可直接：MYSQL_PASSWORD=123456 mvn spring-boot:run
 
 # 3. 启动 AI 小助手（8000，需 DEEPSEEK_API_KEY；MYSQL_PASSWORD 已在上面导出）
 cd ai-agent && export DEEPSEEK_API_KEY=sk-你的Key && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -94,6 +94,30 @@ spring:
       host: 127.0.0.1
       port: 6379
 ```
+
+数据库密码由 `MYSQL_PASSWORD` 环境变量注入，启动后端前设置（例：`MYSQL_PASSWORD=123456`）。
+
+## 商家素材与地图找店
+
+### 商家素材
+
+- `tb_shop` 现有 **134 家**：原 14 家杭州商户 + 新增 120 家，覆盖北京、上海、广州、深圳、成都、杭州、武汉、南京、西安、重庆、长沙、厦门 12 个城市，每城 10 个分类各 1 家。
+- 新商户坐标均为 GCJ-02；封面使用本地 SVG：`frontend/public/imgs/shops/type-{1..10}.svg`，构建后自动复制到 `nginx-1.18.0/html/hmdp/imgs/shops/`，无外链防盗链问题。
+- 已有库只需执行幂等脚本（可重复执行）：
+  ```bash
+  mysql -uroot -p123456 --default-character-set=utf8mb4 hmdp \
+    < hm-dianping/src/main/resources/db/migration_v3_more_shops.sql
+  ```
+- 新商户写入后需重启后端：`ShopCachePreheater` 会把全部 134 家坐标写入 Redis 全局 GEO key `shop:geo:all`（同时保留原有按分类分组的 GEO key）。
+
+### 地图找店
+
+- 入口：顶部导航「地图找店」→ `/map`；商户列表页「地图找店」按钮会带上当前城市与坐标。
+- 能力：城市切换、地标/商圈关键词搜索（`TMap.service.Suggestion`）、逆地址解析（`TMap.service.Geocoder.getAddress`）、拖拽地图后按中心点检索、商户标记与列表联动、半径/分类筛选。
+- 接口：`GET /api/shop/nearby?x=<经度>&y=<纬度>&radius=<米>&typeId=<可选>&current=1&pageSize=30`，返回带距离的有序商户列表。radius 范围 100~50000 米，默认 10000 米。
+- 合规：使用腾讯地图官方 GL JS，key 由 WorkBuddy 本地代理托管（前端 `__WB_HTTP_PORT__` / `__WB_TMAP_SECRET__` 占位符由预览运行时替换，不暴露明文 key）。直接通过 nginx 访问且未注入代理时，地图页会自动降级为「城市/坐标 + 商户列表」模式，地点检索不可用。
+- 独立验证：用 WorkBuddy 打开仓库根目录的 `map-preview.html`，可直接看到地图、地点搜索与逆地址解析效果。
+- 自带 key（非默认场景）：到[腾讯位置服务控制台](https://lbs.qq.com/dev/console/application/mine)创建应用与 Key，勾选 JavaScript GL / WebServiceAPI 并配置 Referer 域名白名单；删除 `frontend/index.html` 中的 `_TMapSecurityConfig` 脚本，把 SDK URL 改成 `https://map.qq.com/api/gljs?v=1.exp&libraries=service&key=Please apply for your own key at the Tencent Location Service Open Platform and replace this placeholder`。生产环境建议由后端代理 key 鉴权，避免前端明文暴露。
 
 ## 从 Spring Boot 2.3 → 4.2 的改造点
 

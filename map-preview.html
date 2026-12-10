@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>麦麦点评 · 地图接入预览</title>
+  <!-- key 由 WorkBuddy 本地代理托管，前端不暴露密钥 -->
+  <script type="text/javascript">
+    window._TMapSecurityConfig = {
+      serviceHost: 'http://127.0.0.1:__WB_HTTP_PORT__/_TMapService/_wbt/__WB_TMAP_SECRET__',
+    };
+  </script>
+  <script src="https://map.qq.com/api/gljs?v=1.exp&libraries=service"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, "Microsoft YaHei", sans-serif; background: #f6f7f9; color: #1b1f27; }
+    .top { display: flex; align-items: center; gap: 12px; padding: 14px 20px; background: #fff; border-bottom: 1px solid #e8eaee; flex-wrap: wrap; }
+    .brand { font-size: 17px; font-weight: 700; margin-right: 8px; }
+    .brand span { color: #ff6633; }
+    select, input, button { font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid #dfe2e8; border-radius: 9px; outline: none; }
+    select:focus, input:focus { border-color: #ff6633; }
+    button { background: #ff6633; color: #fff; border-color: #ff6633; cursor: pointer; }
+    button.ghost { background: #fff; color: #1b1f27; border-color: #dfe2e8; }
+    .search { width: 260px; position: relative; }
+    .suggestions { position: absolute; top: 40px; left: 0; right: 0; background: #fff; border: 1px solid #e8eaee; border-radius: 10px; z-index: 10; box-shadow: 0 8px 24px rgba(0,0,0,.08); max-height: 260px; overflow: auto; }
+    .suggestions div { padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #f2f3f5; }
+    .suggestions div:hover { background: #fff5f0; }
+    .suggestions small { display: block; color: #8a909c; margin-top: 3px; }
+    .layout { display: grid; grid-template-columns: 340px 1fr; gap: 14px; padding: 14px; height: calc(100vh - 62px); }
+    .panel { background: #fff; border-radius: 14px; padding: 16px; overflow: auto; }
+    .panel h2 { font-size: 15px; margin: 0 0 10px; }
+    .place { border: 1px solid #e8eaee; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .place b { font-size: 15px; }
+    .place p { margin: 6px 0 0; font-size: 12.5px; color: #6b7280; line-height: 1.5; }
+    .coords { font-size: 11.5px; color: #9aa0ac; margin-top: 8px; }
+    .city-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .city-list button { background: #fff; color: #3c4351; border: 1px solid #e8eaee; padding: 7px 0; }
+    .city-list button.on { background: #fff2ec; color: #ff6633; border-color: #ffb08c; }
+    .tip { font-size: 12px; color: #8a909c; line-height: 1.6; margin-top: 14px; }
+    #map { width: 100%; height: 100%; border-radius: 14px; min-height: 420px; background: #eef1f5; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; height: auto; } #map { height: 420px; } }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div class="brand">麦麦<span>点评</span> · 地图预览</div>
+    <select id="city">
+      <option>北京</option><option>上海</option><option>广州</option><option>深圳</option>
+      <option>成都</option><option selected>杭州</option><option>武汉</option><option>南京</option>
+      <option>西安</option><option>重庆</option><option>长沙</option><option>厦门</option>
+    </select>
+    <div class="search">
+      <input id="kw" placeholder="搜索地标 / 商圈 / 地址" />
+      <div id="sug" class="suggestions" style="display:none"></div>
+    </div>
+    <button id="go">搜索地点</button>
+    <button id="here" class="ghost">当前地图中心</button>
+  </div>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>当前地点信息（腾讯地图逆地址解析）</h2>
+      <div class="place">
+        <b id="title">杭州</b>
+        <p id="addr">正在获取地点信息…</p>
+        <div id="coords" class="coords">GCJ-02</div>
+      </div>
+      <h2>切换城市</h2>
+      <div id="cities" class="city-list"></div>
+      <p class="tip">地图与地点检索走腾讯地图官方 SDK；商户数据来自项目 MySQL/Redis。城市坐标与商户数据均为 GCJ-02，可直接叠加。</p>
+    </aside>
+    <main><div id="map"></div></main>
+  </div>
+
+  <script>
+    const cityCenters = {
+      '北京': [116.397428, 39.909230], '上海': [121.473701, 31.230416],
+      '广州': [113.264385, 23.129112], '深圳': [114.057868, 22.543099],
+      '成都': [104.066541, 30.572269], '杭州': [120.155070, 30.274085],
+      '武汉': [114.305393, 30.593099], '南京': [118.796877, 32.060255],
+      '西安': [108.939621, 34.343147], '重庆': [106.551556, 29.563761],
+      '长沙': [112.938744, 28.228590], '厦门': [118.089425, 24.479882]
+    }
+    const $ = (id) => document.getElementById(id)
+    const citySel = $('city')
+    let map, markers, currentCity = '杭州'
+
+    const pin = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40"><path d="M16 0C7.2 0 0 7.2 0 16c0 11 16 24 16 24s16-13 16-24C32 7.2 24.8 0 16 0z" fill="#FF6633"/><circle cx="16" cy="15" r="6" fill="#fff"/></svg>'
+    )
+
+    function init() {
+      const [x, y] = cityCenters[currentCity]
+      map = new TMap.Map('map', { zoom: 12, center: new TMap.LatLng(y, x) })
+      markers = new TMap.MultiMarker({
+        map,
+        styles: { city: new TMap.MarkerStyle({ width: 32, height: 40, src: pin }) },
+        geometries: Object.entries(cityCenters).map(([name, c]) => ({
+          id: name, styleId: 'city', position: new TMap.LatLng(c[1], c[0])
+        }))
+      })
+      markers.on('click', (e) => {
+        if (e && e.geometry) selectCity(e.geometry.id)
+      })
+      renderCityButtons()
+      resolve(x, y, currentCity)
+    }
+
+    function renderCityButtons() {
+      $('cities').innerHTML = Object.keys(cityCenters)
+        .map((name) => `<button class="${name === currentCity ? 'on' : ''}" data-city="${name}">${name}</button>`)
+        .join('')
+      $('cities').querySelectorAll('button').forEach((b) => {
+        b.onclick = () => selectCity(b.dataset.city)
+      })
+    }
+
+    function selectCity(name) {
+      const c = cityCenters[name]
+      if (!c) return
+      currentCity = name
+      citySel.value = name
+      map.setCenter(new TMap.LatLng(c[1], c[0]))
+      map.setZoom(12)
+      renderCityButtons()
+      resolve(c[0], c[1], name)
+    }
+
+    async function searchPlace() {
+      const kw = $('kw').value.trim()
+      if (!kw) return
+      $('sug').style.display = 'none'
+      try {
+        const svc = new TMap.service.Suggestion({ pageSize: 8, region: currentCity, regionFix: true })
+        const res = await svc.getSuggestions({ keyword: kw, addressFormat: 'short' })
+        const list = (res && res.data) || []
+        $('sug').innerHTML = list.map((p, i) =>
+          `<div data-i="${i}"><b>${p.title}</b><small>${p.address || ''}</small></div>`).join('')
+        $('sug').style.display = list.length ? 'block' : 'none'
+        $('sug').querySelectorAll('div').forEach((el) => {
+          el.onclick = () => {
+            const p = list[Number(el.dataset.i)]
+            const lng = typeof p.location.getLng === 'function' ? p.location.getLng() : p.location.lng
+            const lat = typeof p.location.getLat === 'function' ? p.location.getLat() : p.location.lat
+            map.setCenter(new TMap.LatLng(lat, lng))
+            map.setZoom(14)
+            resolve(lng, lat, p.title)
+            $('sug').style.display = 'none'
+          }
+        }
+      } catch (e) {
+        $('addr').textContent = '地点搜索暂不可用，请检查地图代理配置'
+      }
+    }
+
+    function resolve(x, y, title) {
+      $('title').textContent = title
+      $('coords').textContent = `GCJ-02 · ${Number(y).toFixed(6)}, ${Number(x).toFixed(6)}`
+      new TMap.service.Geocoder().getAddress({ location: new TMap.LatLng(y, x) })
+        .then((res) => {
+          const r = (res && res.result) || {}
+          const comp = r.address_component || {}
+          $('addr').textContent = r.address
+            ? [comp.province, comp.city, comp.district, r.address].filter(Boolean).join(' · ')
+            : '该坐标暂无详细地址信息'
+        })
+        .catch(() => { $('addr').textContent = '地点信息服务暂不可用，请检查地图代理配置' })
+    }
+
+    citySel.onchange = () => selectCity(citySel.value)
+    $('go').onclick = searchPlace
+    $('kw').onkeyup = (e) => { if (e.key === 'Enter') searchPlace() }
+    $('here').onclick = () => {
+      const c = map.getCenter()
+      const lng = typeof c.getLng === 'function' ? c.getLng() : c.lng
+      const lat = typeof c.getLat === 'function' ? c.getLat() : c.lat
+      resolve(lng, lat, '地图中心')
+    }
+
+    init()
+  </script>
+</body>
+</html>
