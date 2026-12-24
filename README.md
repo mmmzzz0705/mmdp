@@ -125,6 +125,8 @@ docker compose logs -f backend
 
 访问 http://127.0.0.1:8080 。停止：`docker compose down`（加 `-v` 会一并删除数据库卷）。
 MySQL / Redis / 后端 / AI / Nginx 全部由 Compose 编排，容器间通过服务名互通，无需本地安装 JDK/MySQL/Redis。
+MySQL 初始化会依次执行 `hmdp.sql` 与 `migration_v5~v7`（含全商户券与新表），后端启动时自动把秒杀库存写入 Redis。
+若本机 3306/6379/8080 等端口已被占用，可在 `.env` 里改宿主机端口：`MYSQL_HOST_PORT=13306`、`REDIS_HOST_PORT=16379`、`BACKEND_HOST_PORT=18081`、`AI_HOST_PORT=18000`、`NGINX_HOST_PORT=18080`，然后访问 `http://127.0.0.1:18080`。
 
 ### 方式 B：本地手动启动
 
