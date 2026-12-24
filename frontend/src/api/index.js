@@ -13,10 +13,13 @@ export const authApi = {
 /* ---------------- 用户 ---------------- */
 export const userApi = {
   get: (id) => http.get(`/user/${id}`),
+  /** 游客可访问的公开资料（不含邮箱/手机号） */
+  publicProfile: (id) => http.get(`/user/public/${id}`),
   info: (id) => http.get(`/user/info/${id}`),
   updateProfile: (data) => http.put('/user/profile', data),
   sign: () => http.post('/user/sign'),
-  signCount: () => http.get('/user/sign/count')
+  signCount: () => http.get('/user/sign/count'),
+  signStatus: () => http.get('/user/sign/status')
 }
 
 /* ---------------- 商户 ---------------- */
@@ -24,9 +27,12 @@ export const shopApi = {
   types: () => http.get('/shop-type/list'),
   detail: (id) => http.get(`/shop/${id}`),
   ofType: (params) => http.get('/shop/of/type', { params }),
-  ofName: (name) => http.get('/shop/of/name', { params: { name } }),
+  ofName: (name, current = 1, extra = {}) =>
+    http.get('/shop/of/name', { params: { name, current, ...extra } }),
   /** 地图按坐标检索附近商户，radius 单位米 */
-  nearby: (params) => http.get('/shop/nearby', { params })
+  nearby: (params) => http.get('/shop/nearby', { params }),
+  /** 商户热榜：评分+销量+评价数加权 */
+  rank: (params = {}) => http.get('/shop/rank', { params })
 }
 
 /* ---------------- 笔记 ---------------- */
@@ -39,7 +45,33 @@ export const blogApi = {
   ofUser: (id, current = 1) => http.get('/blog/of/user', { params: { id, current } }),
   followFeed: (lastId, offset = 0) =>
     http.get('/blog/of/follow', { params: { lastId, offset } }),
-  save: (data) => http.post('/blog', data)
+  save: (data) => http.post('/blog', data),
+  ofShop: (shopId, current = 1) => http.get('/blog/of/shop', { params: { shopId, current } }),
+  search: (keyword, current = 1) => http.get('/blog/search', { params: { keyword, current } })
+}
+
+/* ---------------- 商户评价 ---------------- */
+export const reviewApi = {
+  list: (shopId, current = 1, pageSize = 10) =>
+    http.get('/review/list', { params: { shopId, current, pageSize } }),
+  stats: (shopId) => http.get(`/review/stats/${shopId}`),
+  save: (data) => http.post('/review', data)
+}
+
+/* ---------------- 收藏 ---------------- */
+export const favoriteApi = {
+  /** type：1 商户 2 笔记；返回最新是否已收藏 */
+  toggle: (type, id) => http.post(`/favorite/${type}/${id}`),
+  is: (type, id) => http.get(`/favorite/is/${type}/${id}`),
+  list: (type, current = 1) => http.get('/favorite/list', { params: { type, current } })
+}
+
+/* ---------------- 通知 ---------------- */
+export const notificationApi = {
+  list: (current = 1) => http.get('/notification/list', { params: { current } }),
+  unreadCount: () => http.get('/notification/unread-count'),
+  read: (id) => http.post(`/notification/read/${id}`),
+  readAll: () => http.post('/notification/read-all')
 }
 
 /* ---------------- 笔记评论 ---------------- */
@@ -53,13 +85,24 @@ export const commentApi = {
 export const followApi = {
   follow: (id, isFollow) => http.put(`/follow/${id}/${isFollow}`),
   isFollow: (id) => http.get(`/follow/or/not/${id}`),
-  common: (id) => http.get(`/follow/common/${id}`)
+  common: (id) => http.get(`/follow/common/${id}`),
+  following: (id, current = 1) => http.get(`/follow/following/${id}`, { params: { current } }),
+  fans: (id, current = 1) => http.get(`/follow/fans/${id}`, { params: { current } })
 }
 
 /* ---------------- 优惠券 ---------------- */
 export const voucherApi = {
   list: (shopId) => http.get(`/voucher/list/${shopId}`),
   seckill: (id) => http.post(`/voucher-order/seckill/${id}`)
+}
+
+/* ---------------- 订单 / 券包 ---------------- */
+export const orderApi = {
+  buy: (voucherId) => http.post(`/voucher-order/buy/${voucherId}`),
+  my: (params = {}) => http.get('/voucher-order/my', { params }),
+  detail: (id) => http.get(`/voucher-order/${id}`),
+  use: (id) => http.post(`/voucher-order/${id}/use`),
+  cancel: (id) => http.post(`/voucher-order/${id}/cancel`)
 }
 
 /* ---------------- 上传 ---------------- */

@@ -6,14 +6,17 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.hmdp.dto.BlogCommentDTO;
 import com.hmdp.dto.Result;
 import com.hmdp.dto.UserDTO;
+import com.hmdp.entity.Blog;
 import com.hmdp.entity.BlogComments;
 import com.hmdp.entity.User;
 import com.hmdp.mapper.BlogCommentsMapper;
 import com.hmdp.service.IBlogCommentsService;
 import com.hmdp.service.IBlogService;
+import com.hmdp.service.INotificationService;
 import com.hmdp.service.IUserService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.List;
@@ -32,6 +35,9 @@ public class BlogCommentsServiceImpl extends ServiceImpl<BlogCommentsMapper, Blo
     @Resource
     private IBlogService blogService;
 
+    @Resource
+    private INotificationService notificationService;
+
     @Override
     public List<BlogCommentDTO> queryByBlogId(Long blogId) {
         if (blogId == null) {
@@ -46,10 +52,17 @@ public class BlogCommentsServiceImpl extends ServiceImpl<BlogCommentsMapper, Blo
         if (comments.isEmpty()) {
             return Collections.emptyList();
         }
+        // 批量查评论人，避免逐条 getById 的 N+1
+        java.util.Set<Long> userIds = comments.stream()
+                .map(BlogComments::getUserId).filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        java.util.Map<Long, User> userMap = userIds.isEmpty() ? Collections.emptyMap()
+                : userService.listByIds(userIds).stream()
+                    .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
         return comments.stream().map(comment -> {
             BlogCommentDTO dto = new BlogCommentDTO();
             BeanUtil.copyProperties(comment, dto);
-            User user = userService.getById(comment.getUserId());
+            User user = userMap.get(comment.getUserId());
             if (user != null) {
                 dto.setNickname(user.getNickName());
                 dto.setIcon(user.getIcon());
@@ -59,11 +72,16 @@ public class BlogCommentsServiceImpl extends ServiceImpl<BlogCommentsMapper, Blo
     }
 
     @Override
+    @Transactional
     public Result saveComment(Long blogId, String content, UserDTO user) {
         if (user == null || user.getId() == null || user.getId() <= 0) {
             return Result.fail("请先登录后再评论");
         }
         if (blogId == null) {
+            return Result.fail("笔记不存在");
+        }
+        Blog blog = blogService.getById(blogId);
+        if (blog == null) {
             return Result.fail("笔记不存在");
         }
         String text = StrUtil.isBlank(content) ? null : content.trim();
@@ -86,10 +104,14 @@ public class BlogCommentsServiceImpl extends ServiceImpl<BlogCommentsMapper, Blo
                 .setSql("comments = IFNULL(comments, 0) + 1")
                 .eq("id", blogId)
                 .update();
+        String brief = text.length() > 30 ? text.substring(0, 30) + "…" : text;
+        notificationService.notify(blog.getUserId(), user.getId(), "comment",
+                (user.getNickName() == null ? "有人" : user.getNickName()) + " 评论了你的笔记：" + brief, blogId);
         return Result.ok(comment.getId());
     }
 
     @Override
+    @Transactional
     public Result deleteComment(Long id, UserDTO user) {
         if (user == null || user.getId() == null || user.getId() <= 0) {
             return Result.fail("请先登录");

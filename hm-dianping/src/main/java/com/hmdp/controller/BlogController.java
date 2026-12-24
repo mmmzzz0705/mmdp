@@ -79,4 +79,18 @@ public class BlogController {
             @RequestParam(value = "offset", defaultValue = "0") Integer offset) {
         return blogService.queryBlogOfFollow(max, offset);
     }
+
+    /** 某商户关联的探店笔记（游客可读） */
+    @GetMapping("/of/shop")
+    public Result queryByShop(@RequestParam("shopId") Long shopId,
+                              @RequestParam(value = "current", defaultValue = "1") Integer current) {
+        return blogService.queryBlogByShop(shopId, current);
+    }
+
+    /** 搜索笔记（游客可读） */
+    @GetMapping("/search")
+    public Result search(@RequestParam("keyword") String keyword,
+                         @RequestParam(value = "current", defaultValue = "1") Integer current) {
+        return blogService.searchBlogs(keyword, current);
+    }
 }

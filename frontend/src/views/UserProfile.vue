@@ -16,19 +16,21 @@ const info = ref({})
 const blogs = ref([])
 const followed = ref(false)
 const commonFollows = ref([])
+const followingList = ref([])
+const fansList = ref([])
 const tab = ref('notes')
 
 async function load() {
   const id = route.params.id
   try {
-    user.value = (await userApi.get(id)) || {}
+    user.value = (await userApi.publicProfile(id)) || {}
     if (!user.value.id) {
       ElMessage.error('用户不存在')
       return router.replace('/')
     }
     info.value = (await userApi.info(id)) || {}
     blogs.value = (await blogApi.ofUser(id, 1)) || []
-    if (!store.profile || store.profile.id !== Number(id)) {
+    if (store.isLogin && (!store.profile || store.profile.id !== Number(id))) {
       followed.value = await followApi.isFollow(id)
     }
   } catch (e) {
@@ -60,8 +62,22 @@ async function loadCommon() {
   }
 }
 
+async function loadFollowList(kind) {
+  const target = kind === 'following' ? followingList : fansList
+  if (target.value.length) return
+  try {
+    const list = kind === 'following'
+      ? await followApi.following(user.value.id, 1)
+      : await followApi.fans(user.value.id, 1)
+    target.value = list || []
+  } catch (e) {
+    target.value = []
+  }
+}
+
 function onTab(name) {
   if (name === 'common') loadCommon()
+  if (name === 'following' || name === 'fans') loadFollowList(name)
 }
 
 async function onLike(blog) {
@@ -86,6 +102,10 @@ onMounted(load)
         <el-avatar :size="76" :src="user.icon || '/imgs/icons/default-icon.png'" class="avatar" />
         <div class="basic">
           <h1>{{ user.nickName }}</h1>
+          <div class="counts">
+            <span><b>{{ info.followee || 0 }}</b> 关注</span>
+            <span><b>{{ info.fans || 0 }}</b> 粉丝</span>
+          </div>
           <div class="introduce">{{ info.introduce || '这个人很懒，什么都没有留下' }}</div>
         </div>
         <el-button
@@ -117,6 +137,28 @@ onMounted(load)
             </div>
             <el-empty v-else description="还没有共同关注的人" />
           </el-tab-pane>
+
+          <el-tab-pane :label="`关注 (${info.followee || 0})`" name="following">
+            <div v-if="followingList.length" class="follows">
+              <div v-for="u in followingList" :key="u.id" class="follow-item" @click="router.push(`/user/${u.id}`)">
+                <el-avatar :size="40" :src="u.icon || '/imgs/icons/default-icon.png'" />
+                <span class="fname">{{ u.nickName }}</span>
+                <el-icon><ArrowRight /></el-icon>
+              </div>
+            </div>
+            <el-empty v-else description="还没有关注任何人" />
+          </el-tab-pane>
+
+          <el-tab-pane :label="`粉丝 (${info.fans || 0})`" name="fans">
+            <div v-if="fansList.length" class="follows">
+              <div v-for="u in fansList" :key="u.id" class="follow-item" @click="router.push(`/user/${u.id}`)">
+                <el-avatar :size="40" :src="u.icon || '/imgs/icons/default-icon.png'" />
+                <span class="fname">{{ u.nickName }}</span>
+                <el-icon><ArrowRight /></el-icon>
+              </div>
+            </div>
+            <el-empty v-else description="还没有粉丝" />
+          </el-tab-pane>
         </el-tabs>
       </div>
     </div>
@@ -136,6 +178,8 @@ onMounted(load)
 .basic { flex: 1; }
 .basic h1 { margin: 0 0 6px; font-size: 23px; }
 .introduce { color: var(--text-2); font-size: 13.5px; }
+.counts { display: flex; gap: 16px; font-size: 12.5px; color: var(--text-3); margin: 0 0 6px; }
+.counts b { color: var(--text-1); font-size: 14px; }
 .content { margin-top: 18px; padding: 12px 24px 26px; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
 .follows { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }

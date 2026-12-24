@@ -32,7 +32,9 @@ CREATE TABLE `tb_blog`  (
   `comments` int(8) UNSIGNED NULL DEFAULT NULL COMMENT '评论数量',
   `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_blog_shop`(`shop_id`) USING BTREE,
+  KEY `idx_blog_user`(`user_id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 23 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
@@ -58,7 +60,8 @@ CREATE TABLE `tb_blog_comments`  (
   `status` tinyint(1) UNSIGNED NULL DEFAULT NULL COMMENT '状态，0：正常，1：被举报，2：禁止查看',
   `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_comment_blog`(`blog_id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
@@ -321,10 +324,8 @@ CREATE TABLE `tb_user`  (
   `icon` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '' COMMENT '人物头像',
   `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `email` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '邮箱，登录账号',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uniqe_key_phone`(`phone`) USING BTREE,
-  UNIQUE INDEX `uk_email`(`email`) USING BTREE
+  UNIQUE INDEX `uniqe_key_phone`(`phone`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1010 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
@@ -1336,6 +1337,14 @@ INSERT INTO `tb_user` VALUES (1007, '13688669886', '', 'user_sveivfswhn', '', '2
 INSERT INTO `tb_user` VALUES (1008, '13688669887', '', 'user_qgf4t8jkx0', '', '2022-02-28 10:50:53', '2022-02-28 10:50:53');
 INSERT INTO `tb_user` VALUES (1009, '13688669888', '', 'user_4qh6bofkol', '', '2022-02-28 10:50:53', '2022-02-28 10:50:53');
 
+-- 存量数据插入完成后再补邮箱/角色列：上面的 INSERT 按原始 7 列书写，避免列数不匹配
+ALTER TABLE `tb_user`
+    MODIFY COLUMN `phone` varchar(11) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '手机号码';
+ALTER TABLE `tb_user`
+    ADD COLUMN `email` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '邮箱，登录账号',
+    ADD COLUMN `role` tinyint NOT NULL DEFAULT 0 COMMENT '角色：0普通用户 1商家 2管理员',
+    ADD UNIQUE INDEX `uk_email`(`email`) USING BTREE;
+
 -- 老用户没有邮箱，用「手机号@hmdp.local」占位，可用邮箱验证码登录
 UPDATE `tb_user` SET `email` = CONCAT(`phone`, '@hmdp.local') WHERE `email` IS NULL AND `phone` IS NOT NULL;
 
@@ -1378,7 +1387,8 @@ CREATE TABLE `tb_voucher`  (
   `status` tinyint(1) UNSIGNED NOT NULL DEFAULT 1 COMMENT '1,上架; 2,下架; 3,过期',
   `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_voucher_shop`(`shop_id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 10 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
@@ -1396,6 +1406,7 @@ CREATE TABLE `tb_voucher_order`  (
   `voucher_id` bigint(20) UNSIGNED NOT NULL COMMENT '购买的代金券id',
   `pay_type` tinyint(1) UNSIGNED NOT NULL DEFAULT 1 COMMENT '支付方式 1：余额支付；2：支付宝；3：微信',
   `status` tinyint(1) UNSIGNED NOT NULL DEFAULT 1 COMMENT '订单状态，1：未支付；2：已支付；3：已核销；4：已取消；5：退款中；6：已退款',
+  `redeem_code` varchar(16) NULL DEFAULT NULL COMMENT '核销码',
   `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下单时间',
   `pay_time` timestamp NULL DEFAULT NULL COMMENT '支付时间',
   `use_time` timestamp NULL DEFAULT NULL COMMENT '核销时间',
@@ -1408,5 +1419,70 @@ CREATE TABLE `tb_voucher_order`  (
 -- ----------------------------
 -- Records of tb_voucher_order
 -- ----------------------------
+
+-- ----------------------------
+-- Table structure for tb_shop_review
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `tb_shop_review` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `shop_id` bigint UNSIGNED NOT NULL COMMENT '商户id',
+  `user_id` bigint UNSIGNED NOT NULL COMMENT '评价用户id',
+  `order_id` bigint NOT NULL COMMENT '关联订单id（一笔已核销订单只能评价一次）',
+  `score` tinyint UNSIGNED NOT NULL COMMENT '总体评分 1~5',
+  `taste_score` tinyint UNSIGNED NULL DEFAULT NULL COMMENT '口味评分 1~5',
+  `env_score` tinyint UNSIGNED NULL DEFAULT NULL COMMENT '环境评分 1~5',
+  `service_score` tinyint UNSIGNED NULL DEFAULT NULL COMMENT '服务评分 1~5',
+  `content` varchar(1024) NOT NULL DEFAULT '' COMMENT '评价内容',
+  `images` varchar(2048) NOT NULL DEFAULT '' COMMENT '图片，逗号分隔',
+  `status` tinyint NOT NULL DEFAULT 0 COMMENT '0正常 1隐藏',
+  `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_review_order` (`order_id`),
+  KEY `idx_review_shop` (`shop_id`, `create_time`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '商户评价表';
+
+-- ----------------------------
+-- Table structure for tb_notification
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `tb_notification` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint UNSIGNED NOT NULL COMMENT '接收人',
+  `from_user_id` bigint UNSIGNED NULL DEFAULT NULL COMMENT '触发人',
+  `type` varchar(16) NOT NULL COMMENT 'like/comment/follow/system',
+  `content` varchar(255) NOT NULL DEFAULT '' COMMENT '通知文案',
+  `target_id` bigint NULL DEFAULT NULL COMMENT '关联目标id（笔记id/用户id等）',
+  `is_read` tinyint NOT NULL DEFAULT 0 COMMENT '0未读 1已读',
+  `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_notify_user` (`user_id`, `is_read`, `create_time`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '站内通知表';
+
+-- ----------------------------
+-- Table structure for tb_favorite
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `tb_favorite` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint UNSIGNED NOT NULL COMMENT '用户id',
+  `target_type` tinyint NOT NULL COMMENT '1商户 2笔记',
+  `target_id` bigint UNSIGNED NOT NULL COMMENT '目标id',
+  `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_fav_user_target` (`user_id`, `target_type`, `target_id`),
+  KEY `idx_fav_target` (`target_type`, `target_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '收藏表';
+
+-- ----------------------------
+-- Table structure for tb_upload
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `tb_upload` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint UNSIGNED NOT NULL COMMENT '上传人',
+  `path` varchar(255) NOT NULL COMMENT '相对路径，如 blogs/a/b/uuid.png',
+  `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_upload_path` (`path`),
+  KEY `idx_upload_user` (`user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '上传文件归属表';
 
 SET FOREIGN_KEY_CHECKS = 1;

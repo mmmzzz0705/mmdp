@@ -6,6 +6,7 @@ const routes = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue') },
   { path: '/shops', name: 'shops', component: () => import('@/views/ShopList.vue') },
   { path: '/map', name: 'mapExplore', component: () => import('@/views/MapExplore.vue') },
+  { path: '/rank', name: 'rank', component: () => import('@/views/Rank.vue') },
   { path: '/shop/:id', name: 'shopDetail', component: () => import('@/views/ShopDetail.vue') },
   { path: '/blog/:id', name: 'blogDetail', component: () => import('@/views/BlogDetail.vue') },
   {

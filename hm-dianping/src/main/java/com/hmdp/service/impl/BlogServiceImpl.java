@@ -13,6 +13,7 @@ import com.hmdp.entity.User;
 import com.hmdp.mapper.BlogMapper;
 import com.hmdp.service.IBlogService;
 import com.hmdp.service.IFollowService;
+import com.hmdp.service.INotificationService;
 import com.hmdp.service.IUserService;
 import com.hmdp.utils.SystemConstants;
 import com.hmdp.utils.UserHolder;
@@ -50,10 +51,14 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
     @Resource
     private IFollowService followService;
 
+    @Resource
+    private INotificationService notificationService;
+
     @Override
     public Result queryHotBlog(Integer current) {
+        // 热度 = 点赞*2 + 评论*3，同分按发布时间倒序
         Page<Blog> page = query()
-                .orderByDesc("liked")
+                .last("ORDER BY (IFNULL(liked, 0) * 2 + IFNULL(comments, 0) * 3) DESC, create_time DESC, id DESC")
                 .page(new Page<>(current, SystemConstants.MAX_PAGE_SIZE));
         List<Blog> records = page.getRecords();
         enrichBlogs(records);
@@ -72,21 +77,67 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
 
     @Override
     public Result likeBlog(Long id) {
-        Long userId = UserHolder.getUser().getId();
+        UserDTO user = UserHolder.getUser();
+        if (user == null) {
+            return Result.fail("请先登录");
+        }
+        Blog blog = getById(id);
+        if (blog == null) {
+            return Result.fail("笔记不存在");
+        }
+        Long userId = user.getId();
         String key = BLOG_LIKED_KEY + id;
         Double score = stringRedisTemplate.opsForZSet().score(key, userId.toString());
         if (score == null) {
-            boolean isSuccess = update().setSql("liked = liked + 1").eq("id", id).update();
+            boolean isSuccess = update().setSql("liked = IFNULL(liked, 0) + 1").eq("id", id).update();
             if (isSuccess) {
                 stringRedisTemplate.opsForZSet().add(key, userId.toString(), System.currentTimeMillis());
+                String title = blog.getTitle() == null ? "" : blog.getTitle();
+                if (title.length() > 20) {
+                    title = title.substring(0, 20) + "…";
+                }
+                notificationService.notify(blog.getUserId(), userId, "like",
+                        (user.getNickName() == null ? "有人" : user.getNickName()) + " 赞了你的笔记《" + title + "》", id);
             }
         } else {
-            boolean isSuccess = update().setSql("liked = liked - 1").eq("id", id).update();
+            boolean isSuccess = update().setSql("liked = GREATEST(IFNULL(liked, 0) - 1, 0)").eq("id", id).update();
             if (isSuccess) {
                 stringRedisTemplate.opsForZSet().remove(key, userId.toString());
             }
         }
         return Result.ok();
+    }
+
+    @Override
+    public Result queryBlogByShop(Long shopId, Integer current) {
+        if (shopId == null) {
+            return Result.fail("缺少商户id");
+        }
+        int page = current == null || current < 1 ? 1 : current;
+        Page<Blog> result = query().eq("shop_id", shopId)
+                .orderByDesc("create_time", "id")
+                .page(new Page<>(page, 8));
+        enrichBlogs(result.getRecords());
+        return Result.ok(result.getRecords());
+    }
+
+    @Override
+    public Result searchBlogs(String keyword, Integer current) {
+        if (StrUtil.isBlank(keyword)) {
+            return Result.ok(Collections.emptyList());
+        }
+        String kw = keyword.trim();
+        if (kw.length() > 50) {
+            kw = kw.substring(0, 50);
+        }
+        final String safeKw = kw;
+        int page = current == null || current < 1 ? 1 : current;
+        Page<Blog> result = query()
+                .and(w -> w.like("title", safeKw).or().like("content", safeKw))
+                .orderByDesc("liked", "id")
+                .page(new Page<>(page, 10));
+        enrichBlogs(result.getRecords());
+        return Result.ok(result.getRecords());
     }
 
     @Override
@@ -110,7 +161,33 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
     @Override
     public Result saveBlog(Blog blog) {
         UserDTO user = UserHolder.getUser();
+        if (user == null) {
+            return Result.fail("请先登录");
+        }
+        if (StrUtil.isBlank(blog.getTitle())) {
+            return Result.fail("标题不能为空");
+        }
+        if (StrUtil.isBlank(blog.getContent())) {
+            return Result.fail("内容不能为空");
+        }
+        if (blog.getTitle().trim().length() > 60) {
+            return Result.fail("标题不能超过 60 个字");
+        }
+        if (blog.getContent().length() > 2000) {
+            return Result.fail("正文不能超过 2000 个字");
+        }
+        blog.setId(null);
         blog.setUserId(user.getId());
+        blog.setTitle(blog.getTitle().trim());
+        blog.setContent(sanitizeContent(blog.getContent().trim()));
+        if (blog.getImages() == null) {
+            blog.setImages("");
+        }
+        if (blog.getImages().length() > 2048) {
+            return Result.fail("图片数量过多");
+        }
+        blog.setLiked(0);
+        blog.setComments(0);
         boolean isSuccess = save(blog);
         if (!isSuccess) {
             return Result.fail("保存博文失败！");
@@ -162,8 +239,24 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
         return Result.ok(r);
     }
 
+    /**
+     * 服务端基础清洗（前端渲染时还会用 DOMPurify 做白名单过滤）：
+     * 去掉脚本/内嵌框架标签、on* 事件属性与 javascript: 协议。
+     */
+    private String sanitizeContent(String content) {
+        if (content == null) {
+            return "";
+        }
+        String cleaned = content.replaceAll("(?is)<\\s*(script|iframe|object|embed|style|form|meta|link)[^>]*>.*?<\\s*/\\s*\\1\\s*>", "");
+        cleaned = cleaned.replaceAll("(?is)<\\s*/?\\s*(script|iframe|object|embed|style|form|meta|link)[^>]*>", "");
+        cleaned = cleaned.replaceAll("(?i)\\son[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", "");
+        cleaned = cleaned.replaceAll("(?i)javascript\\s*:", "");
+        return cleaned;
+    }
+
     /** 一次性装配作者信息与点赞态，消除逐条查询 */
-    private void enrichBlogs(List<Blog> blogs) {
+    @Override
+    public void enrichBlogs(List<Blog> blogs) {
         if (blogs.isEmpty()) {
             return;
         }

@@ -53,6 +53,8 @@ ai:
     base-url: http://127.0.0.1:8000
 # 邮箱登录相关
 hmdp:
+  # 管理员邮箱白名单（逗号分隔），匹配账号登录后自动获得管理接口权限
+  admin-emails: ${ADMIN_EMAILS:}
   mail:
     from: ${MAIL_FROM:}
     # 仅本地演示时显式开启；生产必须保持 false，SMTP 故障绝不回显验证码
@@ -63,3 +65,17 @@ hmdp:
 logging:
   level:
     com.hmdp: info
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  health:
+    # 邮件为可选能力，未配置/失效时不应让整个服务健康检查 DOWN
+    mail:
+      enabled: false
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs

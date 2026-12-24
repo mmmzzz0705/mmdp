@@ -51,6 +51,11 @@ public class VoucherOrder implements Serializable {
     private Integer status;
 
     /**
+     * 核销码（支付成功后生成）
+     */
+    private String redeemCode;
+
+    /**
      * 下单时间
      */
     private LocalDateTime createTime;

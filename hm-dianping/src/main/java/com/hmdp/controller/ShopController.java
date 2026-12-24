@@ -1,12 +1,9 @@
 package com.hmdp.controller;
 
 
-import cn.hutool.core.util.StrUtil;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.hmdp.dto.Result;
 import com.hmdp.entity.Shop;
 import com.hmdp.service.IShopService;
-import com.hmdp.utils.SystemConstants;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.annotation.Resource;
@@ -95,13 +92,30 @@ public class ShopController {
     @GetMapping("/of/name")
     public Result queryShopByName(
             @RequestParam(value = "name", required = false) String name,
-            @RequestParam(value = "current", defaultValue = "1") Integer current
+            @RequestParam(value = "current", defaultValue = "1") Integer current,
+            @RequestParam(value = "typeId", required = false) Long typeId,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "pageSize", required = false) Integer pageSize
     ) {
-        // 根据类型分页查询
-        Page<Shop> page = shopService.query()
-                .like(StrUtil.isNotBlank(name), "name", name)
-                .page(new Page<>(current, SystemConstants.MAX_PAGE_SIZE));
-        // 返回数据
-        return Result.ok(page.getRecords());
+        return shopService.searchShops(name, typeId, sort, current, pageSize);
+    }
+
+    /** 搜索接口别名（与 /shop/of/name 等价） */
+    @GetMapping("/search")
+    public Result search(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "current", defaultValue = "1") Integer current,
+            @RequestParam(value = "typeId", required = false) Long typeId,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "pageSize", required = false) Integer pageSize
+    ) {
+        return shopService.searchShops(keyword, typeId, sort, current, pageSize);
+    }
+
+    /** 商户热榜 */
+    @GetMapping("/rank")
+    public Result rank(@RequestParam(value = "typeId", required = false) Long typeId,
+                       @RequestParam(value = "limit", defaultValue = "10") Integer limit) {
+        return shopService.queryRank(typeId, limit);
     }
 }

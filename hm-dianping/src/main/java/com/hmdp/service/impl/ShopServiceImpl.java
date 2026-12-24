@@ -80,6 +80,9 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
         if (id == null) {
             return Result.fail("店铺id 不能为空");
         }
+        if (getById(id) == null) {
+            return Result.fail("店铺不存在");
+        }
         //1.更新数据库
         updateById(shop);
         //2.用库里的最新数据重建逻辑过期缓存。只删缓存会让 queryWithLogicalExpire 返回 null，
@@ -154,9 +157,10 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
         int page = current == null || current < 1 ? 1 : current;
         int size = pageSize == null ? 5 : Math.max(1, Math.min(pageSize, 50));
 
-        // 从全量 GEO 集合中取半径内的商户（按距离由近到远）
+        // 指定分类时直接查该分类的 GEO 集合，避免"先取 200 条再内存过滤"导致密集区域漏店
+        String geoKey = typeId == null ? SHOP_GEO_ALL_KEY : SHOP_GEO_KEY + typeId;
         GeoResults<RedisGeoCommands.GeoLocation<String>> results = stringRedisTemplate.opsForGeo().search(
-                SHOP_GEO_ALL_KEY,
+                geoKey,
                 GeoReference.fromCoordinate(x, y),
                 new Distance(radiusMeters),
                 RedisGeoCommands.GeoSearchCommandArgs.newGeoSearchArgs().includeDistance().limit(200)
@@ -186,7 +190,9 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
             Shop shop = shopMap.get(Long.valueOf(id));
             if (shop == null) continue;
             if (typeId != null && !typeId.equals(shop.getTypeId())) continue;
-            shop.setDistance(distanceMap.get(id));
+            if (distanceMap.get(id) != null) {
+                shop.setDistance(distanceMap.get(id));
+            }
             ordered.add(shop);
         }
 
@@ -195,6 +201,53 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
             return Result.ok(Collections.emptyList());
         }
         return Result.ok(ordered.subList(from, Math.min(from + size, ordered.size())));
+    }
+
+    @Override
+    public Result searchShops(String keyword, Long typeId, String sort, Integer current, Integer pageSize) {
+        String kw = keyword == null ? "" : keyword.trim();
+        if (kw.length() > 50) {
+            kw = kw.substring(0, 50);
+        }
+        final String safeKw = kw;
+        int page = current == null || current < 1 ? 1 : current;
+        int size = pageSize == null ? 10 : Math.max(1, Math.min(pageSize, 50));
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Shop> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        if (StrUtil.isNotBlank(safeKw)) {
+            wrapper.and(w -> w.like(Shop::getName, safeKw)
+                    .or().like(Shop::getArea, safeKw)
+                    .or().like(Shop::getAddress, safeKw));
+        }
+        if (typeId != null && typeId > 0) {
+            wrapper.eq(Shop::getTypeId, typeId);
+        }
+        switch (sort == null ? "" : sort) {
+            case "score" -> wrapper.orderByDesc(Shop::getScore, Shop::getId);
+            case "comments" -> wrapper.orderByDesc(Shop::getComments, Shop::getId);
+            case "priceAsc" -> wrapper.orderByAsc(Shop::getAvgPrice, Shop::getId);
+            case "priceDesc" -> wrapper.orderByDesc(Shop::getAvgPrice, Shop::getId);
+            default -> wrapper.orderByDesc(Shop::getScore, Shop::getComments, Shop::getId);
+        }
+        Page<Shop> result = page(new Page<>(page, size), wrapper);
+        return Result.ok(result.getRecords());
+    }
+
+    @Override
+    public Result queryRank(Long typeId, Integer limit) {
+        int size = limit == null ? 10 : Math.max(1, Math.min(limit, 50));
+        // 热度分：评分 60% + 销量 25% + 评价数 15%，满分 100
+        String order = "ORDER BY (IFNULL(score, 0) * 0.6 "
+                + "+ LEAST(IFNULL(sold, 0), 10000) / 10000 * 25 "
+                + "+ LEAST(IFNULL(comments, 0), 5000) / 5000 * 15) DESC, score DESC, id ASC "
+                + "LIMIT " + size;
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Shop> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        if (typeId != null && typeId > 0) {
+            wrapper.eq(Shop::getTypeId, typeId);
+        }
+        wrapper.last(order);
+        return Result.ok(list(wrapper));
     }
 
 }

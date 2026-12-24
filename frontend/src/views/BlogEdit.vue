@@ -1,10 +1,11 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '@/components/AppHeader.vue'
 import { blogApi, imgUrl, shopApi, uploadApi } from '@/api'
 
+const route = useRoute()
 const router = useRouter()
 
 const form = reactive({ title: '', content: '' })
@@ -80,6 +81,18 @@ function openDialog() {
   dialogVisible.value = true
   if (!shopOptions.value.length) searchShops()
 }
+
+onMounted(async () => {
+  // 从商户详情页跳转过来时自动带上商户
+  const sid = Number(route.query.shopId)
+  if (!sid) return
+  try {
+    const s = await shopApi.detail(sid)
+    if (s && s.id) selectedShop.value = s
+  } catch (e) {
+    // 预选商户失败不影响发布
+  }
+})
 </script>
 
 <template>

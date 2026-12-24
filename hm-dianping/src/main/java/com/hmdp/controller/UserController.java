@@ -99,21 +99,35 @@ public class UserController {
         }
         info.setCreateTime(null);
         info.setUpdateTime(null);
+        // 公开接口不返回生日等敏感字段
+        info.setBirthday(null);
         // 返回
         return Result.ok(info);
     }
 
     @GetMapping("/{id}")
     public Result queryById(@PathVariable("id") Long userId) {
-        //查询详情
+        return publicUser(userId);
+    }
+
+    /**
+     * 游客可访问的用户主页资料（白名单 /user/public/*），不暴露邮箱与手机号
+     */
+    @GetMapping("/public/{id}")
+    public Result publicProfile(@PathVariable("id") Long userId) {
+        return publicUser(userId);
+    }
+
+    private Result publicUser(Long userId) {
         User user = userService.getById(userId);
         if (user == null) {
             return Result.ok();
         }
         UserDTO userDTO = BeanUtil.copyProperties(user, UserDTO.class);
-        // 不对外暴露邮箱与手机号
+        // 不对外暴露邮箱、手机号与角色
         userDTO.setEmail(null);
         userDTO.setPhone(null);
+        userDTO.setRole(null);
         return Result.ok(userDTO);
     }
 
@@ -125,5 +139,10 @@ public class UserController {
     @GetMapping("/sign/count")
     public Result signCount() {
         return userService.signCount();
+    }
+
+    @GetMapping("/sign/status")
+    public Result signStatus() {
+        return userService.signStatus();
     }
 }

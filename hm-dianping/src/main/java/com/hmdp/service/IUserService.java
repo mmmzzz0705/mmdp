@@ -49,4 +49,7 @@ public interface IUserService extends IService<User> {
 
     Result signCount();
 
+    /** 今日是否已签到 + 连续天数 + 当前积分 */
+    Result signStatus();
+
 }

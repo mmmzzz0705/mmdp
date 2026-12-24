@@ -23,4 +23,13 @@ public interface IBlogService extends IService<Blog> {
     Result saveBlog(Blog blog);
 
     Result queryBlogOfFollow(Long max, Integer offset);
+
+    /** 某商户关联的探店笔记 */
+    Result queryBlogByShop(Long shopId, Integer current);
+
+    /** 按标题/正文搜索笔记 */
+    Result searchBlogs(String keyword, Integer current);
+
+    /** 批量装配笔记作者信息与点赞态（供收藏等模块复用） */
+    void enrichBlogs(java.util.List<Blog> blogs);
 }

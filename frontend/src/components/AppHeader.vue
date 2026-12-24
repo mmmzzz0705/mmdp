@@ -1,7 +1,8 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { notificationApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
@@ -9,6 +10,70 @@ const store = useUserStore()
 const keyword = ref('')
 
 const user = computed(() => store.profile)
+
+const unread = ref(0)
+const notices = ref([])
+const noticeLoading = ref(false)
+const noticeOpen = ref(false)
+let timer = null
+
+async function loadUnread() {
+  if (!store.isLogin) {
+    unread.value = 0
+    return
+  }
+  try {
+    unread.value = (await notificationApi.unreadCount()) || 0
+  } catch (e) {
+    unread.value = 0
+  }
+}
+
+async function loadNotices() {
+  noticeLoading.value = true
+  try {
+    notices.value = (await notificationApi.list(1)) || []
+  } catch (e) {
+    notices.value = []
+  } finally {
+    noticeLoading.value = false
+  }
+}
+
+function onNoticeToggle(visible) {
+  if (visible) loadNotices()
+}
+
+async function readNotice(n) {
+  if (!n.isRead) {
+    try {
+      await notificationApi.read(n.id)
+      n.isRead = 1
+      unread.value = Math.max(0, unread.value - 1)
+    } catch (e) {
+      /* 忽略单条已读失败 */
+    }
+  }
+  noticeOpen.value = false
+  if (n.type === 'follow') router.push(`/user/${n.targetId}`)
+  else if (n.targetId) router.push(`/blog/${n.targetId}`)
+}
+
+async function readAll() {
+  try {
+    await notificationApi.readAll()
+    notices.value.forEach((n) => { n.isRead = 1 })
+    unread.value = 0
+  } catch (e) {
+    ElMessage.error(e.message)
+  }
+}
+
+onMounted(() => {
+  loadUnread()
+  timer = setInterval(loadUnread, 30000)
+})
+onBeforeUnmount(() => timer && clearInterval(timer))
 
 function onSearch() {
   const kw = keyword.value.trim()
@@ -42,6 +107,7 @@ async function onCommand(cmd) {
         </router-link>
         <router-link to="/shops" class="nav-item" active-class="active">附近好店</router-link>
         <router-link to="/map" class="nav-item" active-class="active">地图找店</router-link>
+        <router-link to="/rank" class="nav-item" active-class="active">热榜</router-link>
         <router-link to="/blog/edit" class="nav-item" active-class="active">发笔记</router-link>
       </nav>
 
@@ -59,6 +125,34 @@ async function onCommand(cmd) {
         </el-input>
 
         <template v-if="store.isLogin">
+          <el-popover v-model:visible="noticeOpen" placement="bottom-end" :width="320" trigger="click" @show="onNoticeToggle">
+            <template #reference>
+              <button class="bell" title="消息通知">
+                <el-icon><Bell /></el-icon>
+                <span v-if="unread > 0" class="badge">{{ unread > 99 ? '99+' : unread }}</span>
+              </button>
+            </template>
+            <div class="notice-head">
+              <strong>消息通知</strong>
+              <el-button v-if="unread > 0" link type="primary" size="small" @click="readAll">全部已读</el-button>
+            </div>
+            <div v-loading="noticeLoading" class="notice-list">
+              <div
+                v-for="n in notices"
+                :key="n.id"
+                class="notice-item"
+                :class="{ unread: !n.isRead }"
+                @click="readNotice(n)"
+              >
+                <el-avatar :size="30" :src="n.fromIcon || '/imgs/icons/default-icon.png'" />
+                <div class="notice-body">
+                  <div class="notice-text">{{ n.content }}</div>
+                  <div class="notice-time">{{ String(n.createTime || '').replace('T', ' ').slice(0, 16) }}</div>
+                </div>
+              </div>
+              <el-empty v-if="!noticeLoading && !notices.length" description="暂无通知" :image-size="54" />
+            </div>
+          </el-popover>
           <el-dropdown trigger="click" @command="onCommand">
             <div class="user-entry">
               <el-avatar :size="32" :src="store.avatar" />
@@ -174,6 +268,44 @@ async function onCommand(cmd) {
   color: var(--text-3);
   font-size: 12px;
 }
+.bell {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+  font-size: 18px;
+}
+.bell:hover { background: var(--brand-soft); color: var(--brand); }
+.badge {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f53f3f;
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.notice-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.notice-list { max-height: 320px; overflow-y: auto; }
+.notice-item { display: flex; gap: 10px; padding: 10px 4px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.notice-item:last-child { border-bottom: none; }
+.notice-item:hover { background: var(--brand-soft); }
+.notice-item.unread .notice-text { font-weight: 600; }
+.notice-body { flex: 1; min-width: 0; }
+.notice-text { font-size: 13px; line-height: 1.5; word-break: break-word; }
+.notice-time { font-size: 11px; color: var(--text-3); margin-top: 3px; }
 @media (max-width: 860px) {
   .nav { display: none; }
   .search { display: none; }

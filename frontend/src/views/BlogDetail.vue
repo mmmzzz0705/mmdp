@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import DOMPurify from 'dompurify'
 import { ElMessage } from 'element-plus'
 import AppHeader from '@/components/AppHeader.vue'
-import { blogApi, commentApi, followApi, imgUrl, shopApi } from '@/api'
+import { blogApi, commentApi, favoriteApi, followApi, imgUrl, shopApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -16,10 +17,18 @@ const likes = ref([])
 const comments = ref([])
 const commentText = ref('')
 const followed = ref(false)
+const favorited = ref(false)
 const loading = ref(true)
 
 const images = computed(() =>
   String(blog.value.images || '').split(',').filter(Boolean).map(imgUrl)
+)
+// 用户内容一律经白名单清洗后再渲染，防止存储型 XSS
+const safeContent = computed(() =>
+  DOMPurify.sanitize(String(blog.value.content || ''), {
+    ALLOWED_TAGS: ['br', 'p', 'b', 'strong', 'em', 'i', 'u', 'ul', 'ol', 'li', 'blockquote', 'span', 'img'],
+    ALLOWED_ATTR: ['src', 'alt']
+  })
 )
 const isMine = computed(() => store.profile && blog.value.userId === store.profile.id)
 const authorAvatar = computed(() => blog.value.icon || '/imgs/icons/default-icon.png')
@@ -32,7 +41,8 @@ async function load() {
     if (data && data.shopId) loadShop(data.shopId)
     loadLikes(route.params.id)
     loadComments(route.params.id)
-    if (store.profile && store.profile.id !== data.userId) loadFollow(data.userId)
+    if (store.isLogin) loadFavorite(route.params.id)
+    if (store.isLogin && store.profile && store.profile.id !== data.userId) loadFollow(data.userId)
   } catch (e) {
     ElMessage.error(e.message)
   } finally {
@@ -54,6 +64,28 @@ async function loadLikes(id) {
     likes.value = (await blogApi.likes(id)) || []
   } catch (e) {
     likes.value = []
+  }
+}
+
+async function loadFavorite(id) {
+  try {
+    favorited.value = await favoriteApi.is(2, id)
+  } catch (e) {
+    favorited.value = false
+  }
+}
+
+async function toggleFavorite() {
+  if (!store.isLogin) {
+    ElMessage.warning('登录后才能收藏')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  try {
+    favorited.value = await favoriteApi.toggle(2, blog.value.id)
+    ElMessage.success(favorited.value ? '已收藏' : '已取消收藏')
+  } catch (e) {
+    ElMessage.error(e.message)
   }
 }
 
@@ -194,7 +226,7 @@ onMounted(load)
                 </el-button>
               </div>
 
-              <div class="content" v-html="blog.content"></div>
+              <div class="content" v-html="safeContent"></div>
 
               <div v-if="shop.id" class="shop-card" @click="router.push(`/shop/${shop.id}`)">
                 <img :src="imgUrl(String(shop.images || '').split(',')[0])" class="shop-img" />
@@ -206,10 +238,16 @@ onMounted(load)
               </div>
 
               <div class="actions">
-                <button class="like-btn" :class="{ active: blog.isLike }" @click="toggleLike">
-                  <el-icon><Star /></el-icon>
-                  <span>{{ blog.liked || 0 }} 人点赞</span>
-                </button>
+                <div class="action-left">
+                  <button class="like-btn" :class="{ active: blog.isLike }" @click="toggleLike">
+                    <el-icon><Star /></el-icon>
+                    <span>{{ blog.liked || 0 }} 人点赞</span>
+                  </button>
+                  <button class="like-btn" :class="{ active: favorited }" @click="toggleFavorite">
+                    <el-icon><Collection /></el-icon>
+                    <span>{{ favorited ? '已收藏' : '收藏' }}</span>
+                  </button>
+                </div>
                 <div class="like-avatars">
                   <el-avatar
                     v-for="u in likes.slice(0, 8)"
@@ -353,6 +391,7 @@ onMounted(load)
 }
 .like-btn:hover { border-color: var(--brand); color: var(--brand); }
 .like-btn.active { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.action-left { display: flex; align-items: center; gap: 10px; }
 .like-avatars { display: flex; }
 .mini { margin-left: -8px; border: 2px solid #fff; }
 .side { position: sticky; top: 84px; }

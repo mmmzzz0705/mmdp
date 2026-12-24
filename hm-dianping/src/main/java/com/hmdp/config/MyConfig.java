@@ -1,5 +1,6 @@
 package com.hmdp.config;
 
+import com.hmdp.utils.AdminInterceptor;
 import com.hmdp.utils.LoginInterceptor;
 import com.hmdp.utils.RefreshTokenInterceptor;
 import org.springframework.context.annotation.Configuration;
@@ -35,10 +36,33 @@ public class MyConfig implements WebMvcConfigurer {
                 "/shop/of/type",
                 "/shop/of/name",
                 "/shop/nearby",
+                "/shop/rank",
+                "/shop/search",
                 "/shop-type/list",
                 "/voucher/list/*",
+                // 公开的用户主页信息（游客可看他人主页，不含邮箱/手机号）
+                "/user/public/*",
+                "/user/info/*",
+                // 笔记搜索 / 商户关联笔记
+                "/blog/search",
+                "/blog/of/shop",
+                // 评价列表与统计游客可读，发表评价需登录
+                "/review/list",
+                "/review/stats/*",
+                // 关注/粉丝列表游客可读
+                "/follow/following/*",
+                "/follow/fans/*",
+                // 接口文档与健康检查
+                "/v3/api-docs/**",
+                "/swagger-ui/**",
+                "/swagger-ui.html",
+                "/actuator/health",
                 "/ai/**"
         ).order(1);
+        // 管理接口（改商户、建券）需要商家/管理员角色
+        registry.addInterceptor(new AdminInterceptor())
+                .addPathPatterns("/shop", "/voucher", "/voucher/seckill")
+                .order(2);
         registry.addInterceptor(new RefreshTokenInterceptor(stringRedisTemplate)).addPathPatterns("/**").order(0);
     }
 }

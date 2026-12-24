@@ -16,6 +16,7 @@ import com.hmdp.mapper.UserMapper;
 import com.hmdp.service.IUserInfoService;
 import com.hmdp.service.IUserService;
 import com.hmdp.service.MailService;
+import com.hmdp.utils.AdminInterceptor;
 import com.hmdp.utils.PasswordEncoder;
 import com.hmdp.utils.RegexPatterns;
 import com.hmdp.utils.RegexUtils;
@@ -65,6 +66,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
      */
     @Value("${hmdp.mail.dev-echo:false}")
     private boolean devEcho;
+
+    /** 管理员邮箱白名单，逗号分隔；匹配的账号登录/注册后自动提升为管理员 */
+    @Value("${hmdp.admin-emails:}")
+    private String adminEmails;
 
     @Override
     public Result sendEmailCode(String email) {
@@ -266,6 +271,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
      * 生成 token 并把用户信息写入 redis
      */
     private String createToken(User user) {
+        promoteAdminIfNeeded(user);
         String token = UUID.randomUUID().toString().replace("-", "");
         UserDTO userDTO = BeanUtil.copyProperties(user, UserDTO.class);
         Map<String, Object> userMap = BeanUtil.beanToMap(userDTO, new HashMap<>(), CopyOptions.create()
@@ -278,14 +284,46 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         return token;
     }
 
+    /** 邮箱在 hmdp.admin-emails 白名单内则提升为管理员（role=2） */
+    private void promoteAdminIfNeeded(User user) {
+        if (user == null || user.getId() == null) {
+            return;
+        }
+        if (user.getRole() != null && user.getRole() >= AdminInterceptor.ROLE_ADMIN) {
+            return;
+        }
+        if (StrUtil.isBlank(adminEmails) || StrUtil.isBlank(user.getEmail())) {
+            return;
+        }
+        boolean matched = false;
+        for (String item : adminEmails.split(",")) {
+            if (item.trim().equalsIgnoreCase(user.getEmail())) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            return;
+        }
+        User patch = new User();
+        patch.setId(user.getId());
+        patch.setRole(AdminInterceptor.ROLE_ADMIN);
+        updateById(patch);
+        user.setRole(AdminInterceptor.ROLE_ADMIN);
+    }
+
     private String trim(String s) {
         return s == null ? null : s.trim().toLowerCase();
     }
 
     @Override
     public Result sign() {
+        UserDTO current = UserHolder.getUser();
+        if (current == null) {
+            return Result.fail("请先登录");
+        }
         //1.获取当前用户
-        Long userId = UserHolder.getUser().getId();
+        Long userId = current.getId();
         //2.获取当前日期
         LocalDateTime now = LocalDateTime.now();
         //3.拼接key
@@ -293,11 +331,52 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         String key = USER_SIGN_KEY + userId + keySuffix;
         //4.获取当前是这个月第几天
         int dayOfMonth = now.getDayOfMonth();
-        //5.写入redis
+        //5.重复签到拦截 + 写入位图
+        Boolean already = stringRedisTemplate.opsForValue().getBit(key, dayOfMonth - 1);
+        if (Boolean.TRUE.equals(already)) {
+            return Result.fail("今日已签到");
+        }
         stringRedisTemplate.opsForValue().setBit(key, dayOfMonth - 1, true);
         // 90 天后过期，避免 sign:{userId}:yyyyMM 键无限堆积
         stringRedisTemplate.expire(key, 90, TimeUnit.DAYS);
-        return Result.ok();
+        // 签到奖励积分 +5（每天仅一次）
+        return Result.ok(addSignCredits(userId, 5));
+    }
+
+    @Override
+    public Result signStatus() {
+        UserDTO current = UserHolder.getUser();
+        if (current == null) {
+            return Result.fail("请先登录");
+        }
+        Long userId = current.getId();
+        LocalDateTime now = LocalDateTime.now();
+        String key = USER_SIGN_KEY + userId + now.format(DateTimeFormatter.ofPattern(":yyyyMM"));
+        boolean signedToday = Boolean.TRUE.equals(
+                stringRedisTemplate.opsForValue().getBit(key, now.getDayOfMonth() - 1));
+        Object streakObj = signCount().getData();
+        int streak = streakObj instanceof Number n ? n.intValue() : 0;
+        UserInfo info = userInfoService.getById(userId);
+        int credits = info == null || info.getCredits() == null ? 0 : info.getCredits();
+        Map<String, Object> data = new HashMap<>(4);
+        data.put("signedToday", signedToday);
+        data.put("streak", streak);
+        data.put("credits", credits);
+        return Result.ok(data);
+    }
+
+    private int addSignCredits(Long userId, int delta) {
+        UserInfo info = userInfoService.getById(userId);
+        if (info == null) {
+            userInfoService.save(new UserInfo().setUserId(userId).setCredits(delta));
+            return delta;
+        }
+        int before = info.getCredits() == null ? 0 : info.getCredits();
+        userInfoService.lambdaUpdate()
+                .setSql("credits = IFNULL(credits, 0) + " + delta)
+                .eq(UserInfo::getUserId, userId)
+                .update();
+        return before + delta;
     }
 
     @Override

@@ -33,4 +33,18 @@ public class FollowController {
     public Result followCommons(@PathVariable("id") Long id){
         return iFollowService.followCommons(id);
     }
+
+    @GetMapping("/following/{id}")
+    public Result following(@PathVariable("id") Long id,
+                            @RequestParam(value = "current", defaultValue = "1") Integer current,
+                            @RequestParam(value = "pageSize", defaultValue = "20") Integer pageSize) {
+        return iFollowService.queryFollowing(id, current, pageSize);
+    }
+
+    @GetMapping("/fans/{id}")
+    public Result fans(@PathVariable("id") Long id,
+                       @RequestParam(value = "current", defaultValue = "1") Integer current,
+                       @RequestParam(value = "pageSize", defaultValue = "20") Integer pageSize) {
+        return iFollowService.queryFans(id, current, pageSize);
+    }
 }

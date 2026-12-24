@@ -35,6 +35,8 @@ Java 侧 `AiChatController` 只做透传（含 `authorization` → `X-User-Token
 | `recommend_by_taste` | 按口味推荐（辣/清淡/甜/烧烤/海鲜/日料/西餐/夜宵），商户名 + 探店笔记双路匹配 |
 | `list_vouchers` | 商户优惠券/秒杀库存（金额已转元） |
 | `claim_voucher` | **真实领券**：回调 Java `/voucher-order/seckill/{id}`，走 Redis Lua 扣库存 + Stream 异步落库 |
+| `get_my_orders` | **我的券包**：带 token 回调 Java `/voucher-order/my`，返回券名/商户/状态/核销码 |
+| `get_shop_reviews` | **商户评价**：查 `tb_shop_review` 平均分与最新评价，用于口碑判断 |
 | `search_blogs` | 探店笔记搜索 |
 
 请求上下文（`token` / `location`）通过 `RunnableConfig.configurable` 注入工具，不暴露给模型：
@@ -52,8 +54,8 @@ def claim_voucher(voucher_id: int, config: RunnableConfig = None) -> str:
 | GET | `/ai/health` | 健康检查 |
 | POST | `/ai/chat` | 非流式（兼容） |
 | POST | `/ai/chat/stream` | SSE 流式，事件：`{"session_id"}` / `{"delta"}` / `{"tool"}` / `{"done"}` / `[DONE]` |
-| GET | `/ai/session/{id}` | 查会话历史 |
-| POST | `/ai/session/clear` | 清空会话 |
+| GET | `/ai/session/{id}` | 查会话历史（需 `X-User-Token` 头） |
+| POST | `/ai/session/clear` | 清空会话（需 `X-User-Token` 头） |
 
 请求体：
 

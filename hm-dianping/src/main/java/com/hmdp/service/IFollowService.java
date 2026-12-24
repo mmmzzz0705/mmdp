@@ -16,4 +16,10 @@ public interface IFollowService extends IService<Follow> {
     Result isFollow(Long followUserId);
 
     Result followCommons(Long id);
+
+    /** 关注列表 */
+    Result queryFollowing(Long userId, Integer current, Integer pageSize);
+
+    /** 粉丝列表 */
+    Result queryFans(Long userId, Integer current, Integer pageSize);
 }

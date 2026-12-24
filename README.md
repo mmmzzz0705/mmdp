@@ -21,7 +21,7 @@ comment/
 ├── ai-agent/               # AI 小助手（Python FastAPI + LangChain + DeepSeek，端口 8000）
 │   ├── app/
 │   │   ├── agent.py        # create_agent + system prompt
-│   │   ├── tools.py        # 7 个 LangChain 工具（MySQL/Redis）
+│   │   ├── tools.py        # 11 个 LangChain 工具（MySQL/Redis/Java 接口）
 │   │   ├── db.py           # pymysql 访问
 │   │   └── main.py         # FastAPI 入口
 │   └── requirements.txt
@@ -198,6 +198,32 @@ spring:
 - 独立验证：用 WorkBuddy 打开仓库根目录的 `map-preview.html`，可直接看到地图、地点搜索与逆地址解析效果。
 - 自带 key（非默认场景）：到[腾讯位置服务控制台](https://lbs.qq.com/dev/console/application/mine)创建应用与 Key，勾选 JavaScript GL / WebServiceAPI 并配置 Referer 域名白名单；删除 `frontend/index.html` 中的 `_TMapSecurityConfig` 脚本，把 SDK URL 改成 `https://map.qq.com/api/gljs?v=1.exp&libraries=service&key=Please apply for your own key at the Tencent Location Service Open Platform and replace this placeholder`。生产环境建议由后端代理 key 鉴权，避免前端明文暴露。
 
+## 功能闭环（评价 / 券包 / 通知 / 收藏 / 榜单）
+
+在原有"笔记 + 秒杀领券"基础上补齐本地生活核心闭环：
+
+| 模块 | 能力 | 关键接口 |
+|---|---|---|
+| 评价体系 | 已核销订单才能评价（防刷）；总体/口味/环境/服务四维评分；评价后回写商户评分与评价数；详情页展示评分分布与评价列表 | `POST /review`、`GET /review/list`、`GET /review/stats/{shopId}` |
+| 券包/订单 | 普通券购买、秒杀券、我的券包、核销码、核销、取消/退款（已支付秒杀券退款回补 DB+Redis 库存） | `POST /voucher-order/buy/{id}`、`GET /voucher-order/my`、`POST /voucher-order/{id}/use`、`POST /voucher-order/{id}/cancel` |
+| 站内通知 | 点赞/评论/关注触发通知，Header 铃铛未读数轮询，点击跳转并已读 | `GET /notification/list`、`/unread-count`、`POST /notification/read/{id}`、`/read-all` |
+| 收藏 | 商户/笔记收藏切换与列表，个人中心「我的收藏」 | `POST /favorite/{type}/{id}`、`GET /favorite/is/{type}/{id}`、`GET /favorite/list` |
+| 榜单 | 评分 60% + 销量 25% + 评价数 15% 的商户热榜，支持分类筛选 | `GET /shop/rank` |
+| 关注/粉丝 | 关注/粉丝列表、`tb_user_info.fans/followee` 计数维护 | `GET /follow/following/{id}`、`GET /follow/fans/{id}` |
+| 签到积分 | 每日签到 +5 积分（重复签到拦截），返回连续天数与积分 | `POST /user/sign`、`GET /user/sign/status` |
+| 搜索增强 | 商户按名称/商圈/地址搜索 + 分类 + 排序（综合/评分/人气/价格）+ 分页；笔记按标题/正文搜索；搜索页展示相关笔记；首页最近搜索 | `GET /shop/search`、`GET /blog/search`、`GET /blog/of/shop` |
+
+安全与质量补强：
+
+- **角色权限**：`tb_user.role`（0 用户 / 1 商家 / 2 管理员）。`POST/PUT /shop`、`POST /voucher`、`POST /voucher/seckill` 需 `role >= 1`，普通用户返回 403；`ADMIN_EMAILS` 白名单账号登录后自动成为管理员（`ADMIN_EMAILS=a@x.com,b@y.com`）。
+- **XSS**：笔记详情用 DOMPurify 白名单渲染；后端 `saveBlog` 同步清洗脚本/事件属性并校验标题正文长度。
+- **上传安全**：后缀 + 文件头魔数双校验；`tb_upload` 记录归属，仅上传者本人或管理员可删除。
+- **游客访问修复**：`/user/public/{id}`、`/user/info/{id}`、`/blog/of/shop`、`/blog/search`、`/review/list`、`/review/stats/*`、`/follow/following/*`、`/follow/fans/*`、`/shop/rank`、`/shop/search` 开放只读；游客不再被踢去登录。
+- **订单号精度**：订单号为长整型，接口返回字符串（`VoucherOrderVO.id` 序列化为 String），避免 JS 精度丢失导致核销/评价失败。
+- **工程化**：Swagger UI `http://127.0.0.1:8081/swagger-ui.html`（`/v3/api-docs`）、健康检查 `GET /actuator/health`、GitHub Actions CI（`.github/workflows/ci.yml`，后端测试 + 前端构建）。
+
+> 演示边界：无真实支付，下单/秒杀成功即视为已支付（`status=2`）；核销为本人模拟；关注 Feed 只推给发布时已有粉丝，新粉丝不回填历史。
+
 ## 从 Spring Boot 2.3 → 4.2 的改造点
 
 | # | 问题 | 处理 |
@@ -239,10 +265,27 @@ mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
   < hm-dianping/src/main/resources/db/migration_v2_email.sql
 mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
   < hm-dianping/src/main/resources/db/migration_v4_constraints.sql
+mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
+  < hm-dianping/src/main/resources/db/migration_v5_voucher_endtime.sql
+mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
+  < hm-dianping/src/main/resources/db/migration_v6_all_shops_vouchers.sql
+mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
+  < hm-dianping/src/main/resources/db/migration_v7_features.sql
 ```
 
 > `migration_v4_constraints.sql` 给 `tb_follow`、`tb_voucher_order` 补业务唯一索引
 > （一人一单 / 不可重复关注），会先清理历史重复数据，可重复执行。
+>
+> `migration_v5_voucher_endtime.sql` 把演示秒杀券（id=10）有效期延至 2026-12-30，可重复执行。
+> 执行后必须手动 `redis-cli EXPIRE seckill:stock:10 2592000`，否则库存 key 比券提前过期，Lua 会判定售罄（原因见脚本注释）。
+>
+> `migration_v6_all_shops_vouchers.sql` 给全部 134 家商户各补 1 张普通券 + 1 张秒杀券（有效期至 2026-12-30），
+> 幂等，已有券的商户跳过。执行后必须按脚本注释批量补 Redis 库存 key；
+> 在 Git Bash 中遍历 mysql 输出务必 `tr -d '\r'`，否则 key 名会带尾部回车。
+>
+> `migration_v7_features.sql` 新增：`tb_user.role`（角色）、`tb_voucher_order.redeem_code`（核销码）、
+> `tb_shop_review`（评价）、`tb_notification`（通知）、`tb_favorite`（收藏）、`tb_upload`（上传归属）
+> 以及 blog/comment/voucher 查询索引，幂等可重复执行。全新导入 `hmdp.sql` 已包含以上结构。
 
 ## 图片上传目录
 
@@ -264,7 +307,7 @@ mysql -uroot -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 hmdp \
 | 端口 | 8000（Java 反代 `/ai/**`） |
 | 流式 | SSE 逐 token 推送（`/ai/chat/stream`），前端逐字渲染 |
 | 会话 | Redis `ai:sess:{id}`，最近 20 条，TTL 7 天，**重启不丢** |
-| 工具 | 分类、搜索、详情、GEO 附近（自动定位）、口味推荐、优惠券、**真实领券**、探店笔记 |
+| 工具 | 分类、搜索、详情、GEO 附近（自动定位）、口味推荐、优惠券、**真实领券**、**我的券包**、**商户评价**、探店笔记 |
 
 调用链：
 

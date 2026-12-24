@@ -46,6 +46,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_DEV_ECHO: ${MAIL_DEV_ECHO:-false}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       UPLOAD_DIR: /data/uploads
     volumes:
       - upload-data:/data/uploads

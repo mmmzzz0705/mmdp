@@ -351,6 +351,86 @@ def search_blogs(keyword: str, limit: int = 3) -> str:
     return json.dumps({"found": len(rows), "blogs": rows}, ensure_ascii=False)
 
 
+@tool
+def get_my_orders(status: int = 0, config: RunnableConfig = None) -> str:
+    """查询当前登录用户的券包/订单，返回券名、商户、状态、核销码。
+
+    Args:
+        status: 0 表示全部；2 待使用；3 已核销；4 已取消；6 已退款
+    """
+    token = _ctx(config).get("token") or ""
+    if not token:
+        return json.dumps({"ok": False, "need_login": True, "error": "你还没登录，登录后才能查看券包"}, ensure_ascii=False)
+    params: dict[str, Any] = {"pageSize": 20}
+    if status:
+        params["status"] = status
+    try:
+        resp = httpx.get(
+            f"{settings.java_base_url}/voucher-order/my",
+            headers={"authorization": token},
+            params=params,
+            timeout=15,
+        )
+        data = resp.json()
+    except Exception as e:
+        return json.dumps({"ok": False, "error": f"查询订单失败：{e}"}, ensure_ascii=False)
+    if not data.get("success"):
+        return json.dumps({"ok": False, "error": data.get("errorMsg") or "查询失败"}, ensure_ascii=False)
+    status_names = {1: "待支付", 2: "待使用", 3: "已核销", 4: "已取消", 5: "退款中", 6: "已退款"}
+    orders = []
+    for o in data.get("data") or []:
+        orders.append({
+            "orderId": o.get("id"),
+            "title": o.get("title"),
+            "shopName": o.get("shopName"),
+            "status": status_names.get(o.get("status"), str(o.get("status"))),
+            "redeemCode": o.get("redeemCode"),
+            "payValue": (o.get("payValue") or 0) / 100,
+            "reviewed": bool(o.get("reviewed")),
+        })
+    return json.dumps({"found": len(orders), "orders": orders}, ensure_ascii=False)
+
+
+@tool
+def get_shop_reviews(shop_id: int, limit: int = 5) -> str:
+    """查询某商户的用户评价与平均分，用于判断口碑。
+
+    Args:
+        shop_id: 商户 id
+        limit: 返回条数，默认 5，最大 10
+    """
+    limit = max(1, min(int(limit), 10))
+    stats = query_one(
+        "SELECT COUNT(*) AS cnt, COALESCE(ROUND(AVG(score), 2), 0) AS avg_score "
+        "FROM tb_shop_review WHERE shop_id = %s AND status = 0",
+        (shop_id,),
+    )
+    rows = query_all(
+        "SELECT r.score, r.content, r.create_time, u.nick_name "
+        "FROM tb_shop_review r LEFT JOIN tb_user u ON r.user_id = u.id "
+        "WHERE r.shop_id = %s AND r.status = 0 "
+        "ORDER BY r.create_time DESC, r.id DESC LIMIT %s",
+        (shop_id, limit),
+    )
+    return json.dumps(
+        {
+            "shopId": shop_id,
+            "count": (stats or {}).get("cnt", 0),
+            "avgScore": (stats or {}).get("avg_score", 0),
+            "reviews": [
+                {
+                    "nickname": r.get("nick_name") or "点评用户",
+                    "score": r.get("score"),
+                    "content": r.get("content"),
+                    "time": str(r.get("create_time")) if r.get("create_time") else None,
+                }
+                for r in rows
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+
 ALL_TOOLS = [
     list_shop_types,
     search_shops,
@@ -360,5 +440,7 @@ ALL_TOOLS = [
     recommend_by_taste,
     list_vouchers,
     claim_voucher,
+    get_my_orders,
+    get_shop_reviews,
     search_blogs,
 ]

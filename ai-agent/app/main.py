@@ -5,7 +5,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -163,13 +163,18 @@ async def chat_stream(req: ChatRequest, request: Request):
 
 
 @app.post("/ai/session/clear")
-def clear_session(payload: dict):
+def clear_session(payload: dict, request: Request):
+    # 会话接口不经 Java 反代，要求携带登录 token 头，避免匿名清空他人会话
+    if not request.headers.get("x-user-token"):
+        raise HTTPException(status_code=401, detail="缺少 X-User-Token")
     sid = (payload or {}).get("session_id", "")
     return {"cleared": sess.clear(sid) if sid else False}
 
 
 @app.get("/ai/session/{session_id}")
-def get_session(session_id: str):
+def get_session(session_id: str, request: Request):
+    if not request.headers.get("x-user-token"):
+        raise HTTPException(status_code=401, detail="缺少 X-User-Token")
     return {"session_id": session_id, "messages": sess.load_history(session_id)}
 
 

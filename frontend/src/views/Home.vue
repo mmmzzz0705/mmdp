@@ -18,6 +18,24 @@ const finished = ref(false)
 const keyword = ref('')
 
 const hotTags = ['火锅', '日料', '咖啡', '烧烤', '甜品', 'KTV']
+const RECENT_KEY = 'hmdp_recent_search'
+const recent = ref([])
+try {
+  recent.value = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]').slice(0, 6)
+} catch {
+  recent.value = []
+}
+
+function remember(kw) {
+  if (!kw) return
+  const next = [kw, ...recent.value.filter((x) => x !== kw)].slice(0, 6)
+  recent.value = next
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+  } catch {
+    // localStorage 不可用时忽略
+  }
+}
 
 async function loadTypes() {
   try {
@@ -64,7 +82,13 @@ function goType(t) {
 
 function search() {
   const kw = keyword.value.trim()
+  remember(kw)
   router.push({ path: '/shops', query: kw ? { name: kw } : {} })
+}
+
+function goSearch(kw) {
+  remember(kw)
+  router.push({ path: '/shops', query: { name: kw } })
 }
 
 function onScroll() {
@@ -105,7 +129,13 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
         </div>
         <div class="tags">
           <span class="tag-label">热门：</span>
-          <button v-for="t in hotTags" :key="t" class="tag" @click="router.push({ path: '/shops', query: { name: t } })">
+          <button v-for="t in hotTags" :key="t" class="tag" @click="goSearch(t)">
+            {{ t }}
+          </button>
+        </div>
+        <div v-if="recent.length" class="tags recent">
+          <span class="tag-label">最近搜索：</span>
+          <button v-for="t in recent" :key="t" class="tag" @click="goSearch(t)">
             {{ t }}
           </button>
         </div>
@@ -194,6 +224,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
   align-items: center;
 }
 .tag-label { font-size: 13px; color: var(--text-3); }
+.tags.recent { margin-top: 10px; }
 .tag {
   border: 1px solid var(--border);
   background: #fff;
